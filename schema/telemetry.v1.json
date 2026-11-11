@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "telemetry.v1.json",
+  "title": "센서 측정 메시지 v1",
+  "type": "object",
+  "required": ["v", "msg_id", "sensor_id", "type", "value", "unit", "ts", "seq"],
+  "additionalProperties": false,
+  "properties": {
+    "v": { "const": 1 },
+    "msg_id": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "sensor_id": { "type": "string", "pattern": "^(temp|humidity|power|vibration|leak)-r[0-9]{2}-[0-9]{2}$" },
+    "type": { "enum": ["temp", "humidity", "power", "vibration", "leak"] },
+    "value": { "type": "number" },
+    "unit": { "enum": ["C", "%", "kW", "mm/s", "bool"] },
+    "ts": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$" },
+    "seq": { "type": "integer", "minimum": 1 },
+    "received_at": { "type": "integer", "description": "IoT Rule이 붙이는 수신 시각(Unix ms). 센서는 보내지 않음" }
+  },
+  "allOf": [
+    { "if": { "properties": { "type": { "const": "temp" } } },
+      "then": { "properties": { "unit": { "const": "C" }, "value": { "minimum": -40, "maximum": 100 }, "sensor_id": { "pattern": "^temp-" } } } },
+    { "if": { "properties": { "type": { "const": "humidity" } } },
+      "then": { "properties": { "unit": { "const": "%" }, "value": { "minimum": 0, "maximum": 100 }, "sensor_id": { "pattern": "^humidity-" } } } },
+    { "if": { "properties": { "type": { "const": "power" } } },
+      "then": { "properties": { "unit": { "const": "kW" }, "value": { "minimum": 0, "maximum": 50 }, "sensor_id": { "pattern": "^power-" } } } },
+    { "if": { "properties": { "type": { "const": "vibration" } } },
+      "then": { "properties": { "unit": { "const": "mm/s" }, "value": { "minimum": 0, "maximum": 100 }, "sensor_id": { "pattern": "^vibration-" } } } },
+    { "if": { "properties": { "type": { "const": "leak" } } },
+      "then": { "properties": { "unit": { "const": "bool" }, "value": { "enum": [0, 1] }, "sensor_id": { "pattern": "^leak-" } } } }
+  ]
+}
