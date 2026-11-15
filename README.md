@@ -2,6 +2,10 @@
 
 이름 규칙: https://github.com/goungbast251/iot-infra/blob/main/docs/naming.md
 
+## 결과 보고서
+
+- [step1: 컨테이너 없이 로컬에서 전체 흐름 구현 · 검증](docs/step1-report.md)
+
 ## 로컬 실행 (step1)
 
 [local/README.md](local/README.md): Mosquitto + moto 서버 + IoT Rule 브리지로 컨테이너 없이 전체 흐름 실행
