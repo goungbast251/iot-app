@@ -5,3 +5,10 @@
 ## 로컬 실행 (step1)
 
 [local/README.md](local/README.md): Mosquitto + moto 서버 + IoT Rule 브리지로 컨테이너 없이 전체 흐름 실행
+
+| 폴더 | 내용 |
+|---|---|
+| [simulator](simulator/README.md) | 가상 센서 6개, 실행 중 시나리오 전환 |
+| [services/sensor-worker](services/sensor-worker/README.md) | SQS 소비 → 검증 · 저장 · 임계치 감지 · 알림 |
+| [schema](schema/README.md) | 메시지 스키마 v1 (시뮬레이터와 worker의 계약) |
+| [local](local/README.md) | step1 로컬 실행 도구 |

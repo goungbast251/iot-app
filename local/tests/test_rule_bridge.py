@@ -73,3 +73,17 @@ def test_bridge_forwards_json_and_logs_errors(tmp_path):
     assert rec["ruleName"] == "iot_ingest_to_sqs" and rec["error"].startswith("JSONParseError")
     assert base64.b64decode(rec["payloadBase64"]) == b"this is not json"
     assert bridge.forwarded == 1 and errors.count == 1
+
+
+def test_tables_and_threshold_seed_are_idempotent():
+    ddb = boto3.client("dynamodb")
+    assert len(init_aws.create_tables(ddb)) == 6
+    assert init_aws.create_tables(ddb) == []                       # 두 번째는 만들 것 없음
+    table = boto3.resource("dynamodb").Table("iot_thresholds")
+    assert init_aws.seed_thresholds(table) == 3
+    table.update_item(Key={"sensor_type": "temp"}, UpdateExpression="SET crit_high = :v",
+                      ExpressionAttributeValues={":v": 40})
+    assert init_aws.seed_thresholds(table) == 0                    # 손으로 바꾼 값을 덮어쓰지 않음
+    assert table.get_item(Key={"sensor_type": "temp"})["Item"]["crit_high"] == 40
+    ttl = ddb.describe_time_to_live(TableName="iot_sensor_readings")["TimeToLiveDescription"]
+    assert ttl["AttributeName"] == "expires_at"

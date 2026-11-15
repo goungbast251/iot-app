@@ -1,0 +1,11 @@
+{
+  "_comment": "iot_thresholds 초기값. 판정: crit 먼저, 그다음 warn. *_high는 이상(>=), *_low는 이하(<=). 연속 consecutive_n회 넘으면 이상징후, 같은 센서·수준 알림은 dedup_seconds 동안 다시 보내지 않음",
+  "items": [
+    {"sensor_type": "temp",     "unit": "C",  "warn_high": 30, "crit_high": 33,
+     "consecutive_n": 3, "dedup_seconds": 300},
+    {"sensor_type": "humidity", "unit": "%",  "warn_high": 70, "crit_high": 78, "warn_low": 30, "crit_low": 20,
+     "consecutive_n": 3, "dedup_seconds": 300},
+    {"sensor_type": "power",    "unit": "kW", "warn_high": 6,  "crit_high": 7,
+     "consecutive_n": 3, "dedup_seconds": 300}
+  ]
+}

@@ -13,3 +13,8 @@ export SIM_MQTT_PORT=$MQTT_PORT
 export INGEST_QUEUE_NAME=iot-ingest-queue
 export INGEST_DLQ_NAME=iot-ingest-dlq
 export ALERT_TOPIC_NAME=iot-alert-topic
+
+# sensor-worker
+export ALERT_TOPIC_ARN=arn:aws:sns:ap-northeast-2:123456789012:iot-alert-topic   # moto 기본 계정 ID
+export TABLE_PREFIX=iot_
+export WORKER_HTTP_PORT=8081
