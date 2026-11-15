@@ -1,0 +1,56 @@
+# 가상 센서 설정
+# - 이상값(anomaly)은 iot_thresholds 테이블의 임계치보다 확실히 넘도록 정한다.
+#   임계치를 바꾸면 여기도 같이 바꾼다 (시뮬레이터는 DynamoDB를 읽지 않음).
+
+interval_seconds: 5        # 센서마다 이 주기로 1건 발행
+topic_template: "sensors/{sensor_id}/telemetry"
+burst_per_tick: 50         # burst 시나리오일 때 한 주기에 보내는 건수
+
+# 센서 종류별 모델
+types:
+  temperature:
+    unit: "C"
+    baseline: 24.0         # 정상 기준값
+    noise: 0.15            # 매 주기 무작위 흔들림 크기
+    step: 0.3              # 랜덤 워크 한 걸음 최대 크기
+    reversion: 0.1         # 기준값으로 당기는 힘 (0~1)
+    min: 22.0              # 정상 범위 (normal일 때 이 안에서만 움직임)
+    max: 26.0
+    anomaly: 35.0          # spike / sustained 때 보내는 값
+    drift_step: 0.5        # drift 때 매 주기 올라가는 양
+    decimals: 1
+  humidity:
+    unit: "%"
+    baseline: 50.0
+    noise: 0.5
+    step: 1.0
+    reversion: 0.1
+    min: 40.0
+    max: 60.0
+    anomaly: 80.0
+    drift_step: 1.5
+    decimals: 1
+  power:
+    unit: "kW"
+    baseline: 4.0
+    noise: 0.05
+    step: 0.1
+    reversion: 0.1
+    min: 3.0
+    max: 5.0
+    anomaly: 7.5
+    drift_step: 0.2
+    decimals: 2
+
+# 센서 목록: 랙 2개 × 3종
+sensors:
+  - { id: rack-a01-temp, type: temperature }
+  - { id: rack-a01-hum,  type: humidity }
+  - { id: rack-a01-pwr,  type: power }
+  - { id: rack-b02-temp, type: temperature }
+  - { id: rack-b02-hum,  type: humidity }
+  - { id: rack-b02-pwr,  type: power }
+
+# 시작할 때 적용할 시나리오 (없으면 전부 normal)
+initial_scenarios: {}
+#  rack-a01-temp: drift
