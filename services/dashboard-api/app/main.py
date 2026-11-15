@@ -84,6 +84,21 @@ class ReadingsResponse(BaseModel):
     points: list[Point]
 
 
+class Series(BaseModel):
+    sensor_id: str
+    sensor_type: str
+    unit: str
+    points: list[Point]
+
+
+class AllReadingsResponse(BaseModel):
+    minutes: int
+    from_ms: int                   # 그래프 x축 시작 (서버 시각 기준)
+    to_ms: int                     # 그래프 x축 끝
+    thresholds: list[Threshold]
+    series: list[Series]
+
+
 class Event(BaseModel):
     at_ms: int
     sensor_id: str
@@ -206,6 +221,21 @@ def create_app(repo: Repo | None = None, settings: Settings | None = None, clock
             threshold=to_threshold(th) if th else None,
             points=[Point(ts_ms=int(i["ts_ms"]), value=float(i["value"])) for i in items],
         )
+
+    @app.get("/api/readings", response_model=AllReadingsResponse, summary="모든 센서의 최근 N분 측정값 (대시보드 한 화면용)")
+    def all_readings(minutes: int = Query(15, ge=1, le=60)):
+        now = now_ms()
+        from_ms = now - minutes * 60_000
+        series = [
+            Series(
+                sensor_id=s["sensor_id"], sensor_type=s.get("sensor_type", ""), unit=s.get("unit", ""),
+                points=[Point(ts_ms=int(i["ts_ms"]), value=float(i["value"]))
+                        for i in repo.readings_since(s["sensor_id"], from_ms)],
+            )
+            for s in sorted(repo.sensor_states(), key=lambda x: x["sensor_id"])
+        ]
+        thresholds = [to_threshold(t) for t in sorted(repo.all_thresholds(), key=lambda t: t["sensor_type"])]
+        return AllReadingsResponse(minutes=minutes, from_ms=from_ms, to_ms=now, thresholds=thresholds, series=series)
 
     @app.get("/api/anomalies", response_model=EventsResponse, summary="최근 N시간 이상징후 (발생 · 악화 · 복구)")
     def anomalies(hours: int = Query(24, ge=1, le=settings.max_hours)):

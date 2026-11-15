@@ -160,11 +160,13 @@ http://localhost:5173 을 브라우저로 연다. 시뮬레이터에서 아래�
 
 | 시뮬레이터 명령 | 화면 |
 |---|---|
-| `set temp-r01-01 sustained` | 랙 r01 온도 칸이 위험 ◆, 3초 뒤 이상징후에 "발생 위험" |
-| `set temp-r02-01 drift` | 그래프에 경고선을 넘고 위험선이 나타남, 이상징후에 "발생 경고" → "악화 위험" |
+| `set temp-r01-01 sustained` | 랙 r01 · 온도 칸이 위험 ◆ (빨간 위 테두리), 3초 뒤 이상징후에 "발생 위험" |
+| `set temp-r02-01 drift` | 온도 열 그래프에 위험선이 나타나고, 이상징후에 "발생 경고" → "악화 위험" |
 | `set all normal` | 모두 정상 ●, 이상징후에 "복구" |
-| `drop humidity-r02-01` | 15초 뒤 "마지막 수신 N초 전" ◑, 60초 뒤 응답 없음 ⊘ (칸이 흐려짐) |
-| `drop all` 후 1분 | 맨 위에 수집 경로 장애 배너 |
+| `drop humidity-r02-01` | 15초 뒤 "마지막 수신 N초 전" ◑, 60초 뒤 응답 없음 ⊘ (칸에 빗금), 그래프 선이 끊김 |
+| `drop all` 후 1분 | 맨 위에 수집 경로 장애 띠 |
+
+그래프 하나에 마우스를 올리면 6개 그래프가 같은 시각을 짚고, 칸마다 그 시각의 값이 뜬다.
 
 ### worker 없이 큐 내용 보기
 
@@ -182,7 +184,7 @@ worker를 끈 상태에서만 쓴다 (켜 두면 worker와 메시지를 나눠 �
 python -m pytest -q local/tests                              # 8 passed
 (cd simulator && python -m pytest -q)                        # 27 passed
 (cd services/sensor-worker && python -m pytest -q)           # 24 passed
-(cd services/dashboard-api && python -m pytest -q)           # 10 passed
+(cd services/dashboard-api && python -m pytest -q)           # 11 passed
 ```
 
 | 테스트 | 검사하는 것 |

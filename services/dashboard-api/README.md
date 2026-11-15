@@ -8,7 +8,8 @@
 | API | 내용 |
 |---|---|
 | `GET /api/sensors` | 센서별 현재 값 · 수준 · 알림 상태 · **끊김 판정** + 요약 |
-| `GET /api/sensors/{sensor_id}/readings?minutes=60` | 최근 N분 측정값 (1~60) + 그 타입의 임계치 (그래프 기준선용). 없는 센서 404 |
+| `GET /api/readings?minutes=15` | **모든 센서**의 최근 N분 측정값 (1~60) + 임계치 + x축 범위(`from_ms`, `to_ms`). 대시보드가 6개 그래프를 요청 한 번으로 받음 |
+| `GET /api/sensors/{sensor_id}/readings?minutes=60` | 센서 하나의 최근 N분 측정값 (1~60) + 그 타입의 임계치. 없는 센서 404 |
 | `GET /api/anomalies?hours=24` | 최근 N시간 이상징후 (opened · escalated · resolved), 최신순 (1~72) |
 | `GET /api/alerts?hours=24` | 최근 N시간 보낸 알림, 최신순 |
 | `GET /api/thresholds` | 임계치 |
@@ -51,5 +52,5 @@
 ```bash
 cd services/dashboard-api
 uvicorn app.main:app --port 8000      # http://localhost:8000/api/docs
-python -m pytest -q                   # moto로 가짜 DynamoDB를 만들어 검사, 10 passed
+python -m pytest -q                   # moto로 가짜 DynamoDB를 만들어 검사, 11 passed
 ```

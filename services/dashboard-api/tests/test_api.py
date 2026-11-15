@@ -100,6 +100,23 @@ def test_readings_window_and_threshold(ddb, client):
     assert [p["value"] for p in r["points"]] == [27.0]
 
 
+def test_all_readings_in_one_request(ddb, client):
+    put_state(ddb, "temp-r01-01", 1)
+    put_state(ddb, "humidity-r01-01", 1)
+    t = ddb.Table("iot_sensor_readings")
+    for sid, minutes_ago, v in [("temp-r01-01", 20, "24"), ("temp-r01-01", 2, "25"), ("humidity-r01-01", 1, "50")]:
+        ts = NOW_MS - minutes_ago * 60_000
+        t.put_item(Item={"sensor_id": sid, "sk": f"{ts:013d}#1", "ts_ms": ts, "value": Decimal(v)})
+    r = client.get("/api/readings?minutes=15").json()
+    assert r["minutes"] == 15 and r["to_ms"] == NOW_MS and r["from_ms"] == NOW_MS - 15 * 60_000
+    by = {s["sensor_id"]: s for s in r["series"]}
+    assert [p["value"] for p in by["temp-r01-01"]["points"]] == [25.0]          # 20분 전은 범위 밖
+    assert [p["value"] for p in by["humidity-r01-01"]["points"]] == [50.0]
+    assert by["humidity-r01-01"]["unit"] == "%"
+    assert {th["sensor_type"] for th in r["thresholds"]} == {"temp", "humidity", "power"}
+    assert client.get("/api/readings?minutes=0").status_code == 422
+
+
 def test_readings_errors(ddb, client):
     assert client.get("/api/sensors/temp-r09-01/readings").status_code == 404
     put_state(ddb, "temp-r01-01", 1)
