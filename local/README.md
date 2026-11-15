@@ -13,7 +13,7 @@ AWS 서비스와 IoT Rule을 로컬에서 대신한다. 실제 AWS(step3~4)에�
 앱 코드는 boto3 표준 환경 변수 `AWS_ENDPOINT_URL`만 보고 대상을 바꾼다. 실제 AWS에서는 이 값을 비우면 된다.
 
 ```
-시뮬레이터 → [Mosquitto] → 브리지 → [SQS iot-ingest-queue] → sensor-worker → [DynamoDB 테이블 6개]
+시뮬레이터 → [Mosquitto] → 브리지 → [SQS iot-ingest-queue] → sensor-worker → [DynamoDB 테이블 6개] ← dashboard-api (:8000)
                                  ↘ 규칙 에러 로그                              ↘ [SNS] → [iot-alert-inbox]
 ```
 
@@ -25,12 +25,13 @@ cd ~/iot-cloud/iot-app
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r local/requirements.txt \
             -r simulator/requirements.txt -r simulator/requirements-dev.txt \
-            -r services/sensor-worker/requirements.txt -r services/sensor-worker/requirements-dev.txt
+            -r services/sensor-worker/requirements.txt -r services/sensor-worker/requirements-dev.txt \
+            -r services/dashboard-api/requirements.txt -r services/dashboard-api/requirements-dev.txt
 ```
 
 Mosquitto는 설치하면 서비스로 자동 실행된다 (`systemctl status mosquitto`). WSL에서 안 떠 있으면 `sudo service mosquitto start`.
 
-## 실행 (터미널 4개, 모두 `iot-app`에서 `source .venv/bin/activate && source local/env.local.sh` 후)
+## 실행 (터미널 5개, 모두 `iot-app`에서 `source .venv/bin/activate && source local/env.local.sh` 후)
 
 ```bash
 # 터미널 1: moto 서버 (메모리 저장 → 재시작하면 큐 · 테이블이 사라짐)
@@ -43,7 +44,10 @@ python local/rule_bridge.py
 # 터미널 3: sensor-worker (HTTP :8081 /healthz, /metrics)
 cd services/sensor-worker && python -m app.main
 
-# 터미널 4: 시뮬레이터 (실행 중 set/drop/list 명령 입력)
+# 터미널 4: dashboard-api (http://localhost:8000/api/docs)
+cd services/dashboard-api && uvicorn app.main:app --port 8000
+
+# 터미널 5: 시뮬레이터 (실행 중 set/drop/list 명령 입력)
 cd simulator && python -m sim --publisher mqtt
 ```
 
@@ -51,7 +55,7 @@ cd simulator && python -m sim --publisher mqtt
 
 ## 확인: 지금 돌고 있는 흐름을 눈으로 보기
 
-다섯 번째 터미널에서 `source .venv/bin/activate && source local/env.local.sh` 후 실행한다.
+여섯 번째 터미널에서 `source .venv/bin/activate && source local/env.local.sh` 후 실행한다.
 흐름의 단계마다 메시지가 실제로 지나갔는지 들여다보는 명령이다.
 
 ```
@@ -132,6 +136,19 @@ curl -s localhost:8081/metrics | grep -E '^(sensor_worker|invalid)'
 | `sensor_worker_failures_total` | 일시적 실패 → SQS 재전달 대상. 0이 정상 |
 | `sensor_worker_end_to_end_seconds` | 센서 측정 → worker 처리 완료까지 걸린 시간 |
 
+### ⑧ dashboard-api (대시보드가 보는 데이터)
+
+브라우저로 http://localhost:8000/api/docs 를 열면 API를 눌러 볼 수 있다. 터미널에서는:
+
+```bash
+curl -s localhost:8000/api/sensors | python -m json.tool          # 현재 상태 + 끊김 판정
+curl -s "localhost:8000/api/sensors/temp-r01-01/readings?minutes=5" | python -m json.tool
+curl -s localhost:8000/api/anomalies | python -m json.tool
+```
+
+끊김 판정 확인: 시뮬레이터에서 `drop humidity-r02-01` → 15초 뒤 `connection: "stale"`, 60초 뒤 `"offline"`.
+시뮬레이터를 끄고 1분 지나면 6개 모두 offline → `summary.pipeline_down: true` (수집 경로 장애).
+
 ### worker 없이 큐 내용 보기
 
 ```bash
@@ -148,6 +165,7 @@ worker를 끈 상태에서만 쓴다 (켜 두면 worker와 메시지를 나눠 �
 python -m pytest -q local/tests                              # 8 passed
 (cd simulator && python -m pytest -q)                        # 27 passed
 (cd services/sensor-worker && python -m pytest -q)           # 24 passed
+(cd services/dashboard-api && python -m pytest -q)           # 10 passed
 ```
 
 | 테스트 | 검사하는 것 |
@@ -155,6 +173,7 @@ python -m pytest -q local/tests                              # 8 passed
 | `local/tests` | 브리지(JSON이면 `received_at` 붙여 SQS, 아니면 에러 로그), 큐 4일 · DLQ 3회, 테이블 6개 · TTL, 임계치 초기값을 덮어쓰지 않는지 |
 | `simulator/tests` | 시나리오별 동작, seq 증가, 콘솔 명령, 생성 메시지가 `schema/telemetry.v1.json`을 통과하는지(계약 테스트) |
 | `services/sensor-worker/tests` | 알림 판정(연속 3회, 악화, 복구), 중복 방지 5분, 늦은 · 중복 메시지, SNS 실패 후 재전달 복구, 스키마 위반 버림, SQS 삭제 · 재전달 |
+| `services/dashboard-api/tests` | 끊김 판정(online · stale · offline · 수집 경로 장애), 그래프 시간 범위, UTC 날짜 경계를 넘는 이상징후 조회, 404 · 422, 지표 · CORS |
 
 ## 확인 vs 테스트
 
@@ -162,4 +181,4 @@ python -m pytest -q local/tests                              # 8 passed
 |---|---|---|
 | 언제 | 실제로 띄워 놓고 | 코드를 고친 뒤 |
 | 무엇을 | 흐름이 끝까지 이어졌나 | 고치다가 망가뜨린 게 없나 |
-| 준비 | moto · Mosquitto · 브리지 · worker · 시뮬레이터 실행 중 | 없음 |
+| 준비 | moto · Mosquitto · 브리지 · worker · api · 시뮬레이터 실행 중 | 없음 |
