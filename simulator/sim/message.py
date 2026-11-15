@@ -1,10 +1,14 @@
-"""메시지 스키마와 seq 생성 (sensor-worker와의 계약)."""
+"""메시지 생성과 seq (sensor-worker와의 계약: iot-app/schema/telemetry.v1.json).
+
+received_at은 IoT Rule(로컬에서는 브리지)이 붙이므로 센서는 보내지 않는다.
+"""
 
 from __future__ import annotations
 
 import json
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 
 SCHEMA_VERSION = 1
@@ -41,7 +45,8 @@ class SeqCounter:
 
 def build(sensor_id: str, sensor_type: str, value: float, unit: str, seq: int, ts: str | None = None) -> dict:
     return {
-        "schema_version": SCHEMA_VERSION,
+        "v": SCHEMA_VERSION,
+        "msg_id": str(uuid.uuid4()),
         "sensor_id": sensor_id,
         "type": sensor_type,
         "value": value,

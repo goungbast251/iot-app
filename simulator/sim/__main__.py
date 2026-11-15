@@ -3,7 +3,7 @@
 예)
   python -m sim                                   # stdout, 콘솔 명령 사용
   python -m sim --publisher mqtt                  # 환경 변수의 MQTT 브로커로
-  python -m sim --set rack-a01-temp=drift --duration 60 --no-console
+  python -m sim --set temp-r01-01=drift --duration 60 --no-console
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ def main(argv=None) -> int:
     for item in args.set:
         target, sep, name = item.partition("=")
         if not sep or name not in SCENARIOS:
-            log.error("--set 형식 오류: %s (예: rack-a01-temp=sustained)", item)
+            log.error("--set 형식 오류: %s (예: temp-r01-01=sustained)", item)
             return 2
         try:
             sim.set_scenario(target, name)

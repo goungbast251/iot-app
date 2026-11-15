@@ -8,7 +8,7 @@ burst_per_tick: 50         # burst 시나리오일 때 한 주기에 보내는 �
 
 # 센서 종류별 모델
 types:
-  temperature:
+  temp:
     unit: "C"
     baseline: 24.0         # 정상 기준값
     noise: 0.15            # 매 주기 무작위 흔들림 크기
@@ -42,15 +42,15 @@ types:
     drift_step: 0.2
     decimals: 2
 
-# 센서 목록: 랙 2개 × 3종
+# 센서 목록: 랙 2개 × 3종. ID 형식은 schema/telemetry.v1.json: <type>-r<랙 2자리>-<번호 2자리>
 sensors:
-  - { id: rack-a01-temp, type: temperature }
-  - { id: rack-a01-hum,  type: humidity }
-  - { id: rack-a01-pwr,  type: power }
-  - { id: rack-b02-temp, type: temperature }
-  - { id: rack-b02-hum,  type: humidity }
-  - { id: rack-b02-pwr,  type: power }
+  - { id: temp-r01-01,     type: temp }
+  - { id: humidity-r01-01, type: humidity }
+  - { id: power-r01-01,    type: power }
+  - { id: temp-r02-01,     type: temp }
+  - { id: humidity-r02-01, type: humidity }
+  - { id: power-r02-01,    type: power }
 
 # 시작할 때 적용할 시나리오 (없으면 전부 normal)
 initial_scenarios: {}
-#  rack-a01-temp: drift
+#  temp-r01-01: drift

@@ -38,7 +38,7 @@ python -m sim --publisher file --out out/messages.jsonl
 |---|---|
 | `--publisher stdout\|file\|mqtt` | 발행 대상 (기본 stdout) |
 | `--interval 1` | 발행 주기(초), 설정 파일 값 덮어쓰기 |
-| `--set rack-a01-temp=drift` | 시작 시나리오 (여러 번, `all` 가능) |
+| `--set temp-r01-01=drift` | 시작 시나리오 (여러 번, `all` 가능) |
 | `--duration 60` | 이 시간만 실행 |
 | `--no-console` | 터미널 명령 입력 끄기 |
 | `--seed 1` | 난수 고정 (재현용) |
@@ -65,7 +65,7 @@ list | scenarios | help | quit
 | spike | 1회 임계 초과 후 자동 normal | 연속 N회에 안 걸리는지 |
 | sustained | 계속 임계 초과 | 알림, 중복 방지 |
 | drift | 매 주기 상승 | 데모 경보 |
-| invalid | 필드 누락 → 타입 오류 → ID 불일치 → ts 오류 → JSON 아님 (반복) | 검증 실패 → DLQ |
+| invalid | seq 누락 → 단위 불일치 → 값 타입 → 범위 밖 → ts 형식 → JSON 아님 (반복) | JSON 아님은 IoT Rule 에러, 나머지는 worker 검증 → 로그 + 삭제 |
 | duplicate | 같은 seq 2번 | seq 조건부 쓰기 |
 | out_of_order | 2건씩 순서 뒤집기 | seq 조건부 쓰기 |
 | burst | 주기당 `burst_per_tick`건 | 처리량, KEDA |
@@ -74,10 +74,11 @@ list | scenarios | help | quit
 
 ## 메시지
 
-토픽 `sensors/<sensor_id>/telemetry`, QoS 1
+형식은 `../schema/telemetry.v1.json` (스키마 v1). 테스트가 이 파일로 생성 메시지를 검증한다.
+토픽 `sensors/<sensor_id>/telemetry`, QoS 1. `received_at`은 IoT Rule(로컬은 브리지)이 붙인다.
 
 ```json
-{"schema_version":1,"sensor_id":"rack-a01-temp","type":"temperature","value":24.7,"unit":"C","ts":"2026-11-19T05:12:30.123Z","seq":1763529150123}
+{"v":1,"msg_id":"3f2b8c1e-5d4a-4e7b-9c21-7d4e5f6a8b90","sensor_id":"temp-r01-01","type":"temp","value":24.7,"unit":"C","ts":"2026-11-19T05:12:30.123Z","seq":1763529150123}
 ```
 
 `seq`는 부팅 시각(epoch ms)에서 시작해 센서별로 1씩 증가 → 재시작해도 이전 값보다 커서 worker가 버리지 않는다.

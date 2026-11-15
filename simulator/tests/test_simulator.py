@@ -3,7 +3,10 @@ import json
 import time
 from datetime import datetime
 
+from pathlib import Path
+
 import pytest
+from jsonschema import Draft202012Validator
 
 from sim import console, scenarios
 from sim.config import load_config
@@ -11,7 +14,9 @@ from sim.message import SeqCounter
 from sim.publishers.base import Publisher
 from sim.simulator import Simulator
 
-REQUIRED = {"schema_version", "sensor_id", "type", "value", "unit", "ts", "seq"}
+REQUIRED = {"v", "msg_id", "sensor_id", "type", "value", "unit", "ts", "seq"}
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "schema" / "telemetry.v1.json"
+VALIDATOR = Draft202012Validator(json.loads(SCHEMA_PATH.read_text(encoding="utf-8")))
 
 
 class Collect(Publisher):
@@ -40,7 +45,7 @@ def sim(cfg):
     return Simulator(cfg, Collect(), seed=42, seqs=SeqCounter(start=1_000))
 
 
-T = "rack-a01-temp"
+T = "temp-r01-01"
 
 
 def ticks(sim, n):
@@ -52,8 +57,8 @@ def ticks(sim, n):
 
 def test_config_has_six_sensors(cfg):
     assert [s.id for s in cfg.sensors] == [
-        "rack-a01-temp", "rack-a01-hum", "rack-a01-pwr",
-        "rack-b02-temp", "rack-b02-hum", "rack-b02-pwr",
+        "temp-r01-01", "humidity-r01-01", "power-r01-01",
+        "temp-r02-01", "humidity-r02-01", "power-r02-01",
     ]
 
 
@@ -65,6 +70,37 @@ def test_schema_and_topic(sim):
         assert m["ts"].endswith("Z")
         datetime.fromisoformat(m["ts"].replace("Z", "+00:00"))
         assert isinstance(m["value"], float)
+
+
+VALID_SCENARIOS = ["normal", "spike", "sustained", "drift", "duplicate", "out_of_order", "burst"]
+
+
+@pytest.mark.parametrize("scenario", VALID_SCENARIOS)
+def test_valid_scenarios_pass_real_schema(sim, scenario):
+    """시뮬레이터가 만든 메시지를 iot-app/schema/telemetry.v1.json으로 검증 (계약 테스트)."""
+    sim.set_scenario("all", scenario)
+    ticks(sim, 30)
+    assert sim.publisher.items
+    for _, payload in sim.publisher.items:
+        errors = list(VALIDATOR.iter_errors(json.loads(payload)))
+        assert not errors, f"{scenario}: {errors[0].message}"
+
+
+def test_invalid_scenario_fails_real_schema(sim):
+    sim.set_scenario("all", "invalid")
+    ticks(sim, 12)                         # 종류 6개 × 2바퀴
+    for _, payload in sim.publisher.items:
+        try:
+            msg = json.loads(payload)
+        except ValueError:
+            continue                       # not_json: IoT Rule에서 걸림
+        assert list(VALIDATOR.iter_errors(msg)), f"스키마를 통과하면 안 됨: {msg}"
+
+
+def test_msg_id_unique_except_duplicate(sim):
+    ticks(sim, 5)
+    ids = [m["msg_id"] for _, m in sim.publisher.messages()]
+    assert len(ids) == len(set(ids))
 
 
 def test_seq_increments_per_sensor(sim):
@@ -82,7 +118,7 @@ def test_seq_starts_from_epoch_ms_so_restart_is_larger():
 
 def test_normal_stays_in_range(sim, cfg):
     ticks(sim, 300)
-    m = cfg.types["temperature"]
+    m = cfg.types["temp"]
     vals = [x["value"] for _, x in sim.publisher.messages(T)]
     margin = 4 * m.noise
     assert all(m.min - margin <= v <= m.max + margin for v in vals)
@@ -94,37 +130,38 @@ def test_spike_is_one_shot(sim, cfg):
     sim.set_scenario(T, "spike")
     ticks(sim, 3)
     vals = [m["value"] for _, m in sim.publisher.messages(T)]
-    assert vals[0] > cfg.types["temperature"].max
-    assert all(v <= cfg.types["temperature"].max + 1 for v in vals[1:])
+    assert vals[0] > cfg.types["temp"].max
+    assert all(v <= cfg.types["temp"].max + 1 for v in vals[1:])
     assert sim.runtimes[T].scenario == "normal"
 
 
 def test_sustained_keeps_exceeding(sim, cfg):
     sim.set_scenario(T, "sustained")
     ticks(sim, 5)
-    assert all(m["value"] > cfg.types["temperature"].max for _, m in sim.publisher.messages(T))
+    assert all(m["value"] > cfg.types["temp"].max for _, m in sim.publisher.messages(T))
 
 
 def test_drift_rises_and_recovers(sim, cfg):
     sim.set_scenario(T, "drift")
     ticks(sim, 30)
     vals = [m["value"] for _, m in sim.publisher.messages(T)]
-    assert vals[-1] > cfg.types["temperature"].max
+    assert vals[-1] > cfg.types["temp"].max
     sim.set_scenario(T, "normal")
-    assert sim.runtimes[T].sensor.value <= cfg.types["temperature"].max
+    assert sim.runtimes[T].sensor.value <= cfg.types["temp"].max
 
 
 def test_invalid_cycles_through_kinds(sim):
     sim.set_scenario(T, "invalid")
-    ticks(sim, 5)
+    ticks(sim, 6)
     payloads = [p for topic, p in sim.publisher.items if topic == f"sensors/{T}/telemetry"]
-    assert len(payloads) == 5
-    assert payloads[4] == b"this is not json"
-    parsed = [json.loads(p) for p in payloads[:4]]
-    assert "value" not in parsed[0]
-    assert parsed[1]["value"] == "not-a-number"
-    assert parsed[2]["sensor_id"] != T
-    assert parsed[3]["ts"] == "yesterday"
+    assert len(payloads) == 6
+    assert payloads[5] == b"this is not json"
+    parsed = [json.loads(p) for p in payloads[:5]]
+    assert "seq" not in parsed[0]
+    assert parsed[1]["unit"] != "C"
+    assert parsed[2]["value"] == "not-a-number"
+    assert parsed[3]["value"] == 999.0
+    assert parsed[4]["ts"] == "yesterday"
 
 
 def test_duplicate_sends_same_seq_twice(sim):
@@ -141,6 +178,14 @@ def test_out_of_order_reverses_pairs(sim):
     assert seqs == [1001, 1000, 1003, 1002]
 
 
+def test_out_of_order_held_message_not_lost_on_switch(sim):
+    sim.set_scenario(T, "out_of_order")
+    sim.tick()                          # 1000 보류
+    sim.set_scenario(T, "normal")
+    sim.tick()                          # 1001 + 보류분 1000
+    assert [m["seq"] for _, m in sim.publisher.messages(T)] == [1001, 1000]
+
+
 def test_burst_sends_many(sim, cfg):
     sim.set_scenario(T, "burst")
     sim.tick()
@@ -151,7 +196,7 @@ def test_drop_and_resume(sim):
     sim.set_dropped(T, True)
     ticks(sim, 2)
     assert sim.publisher.messages(T) == []
-    assert len(sim.publisher.messages("rack-a01-hum")) == 2
+    assert len(sim.publisher.messages("humidity-r01-01")) == 2
     sim.set_dropped(T, False)
     sim.tick()
     assert len(sim.publisher.messages(T)) == 1
@@ -179,7 +224,7 @@ def test_console_commands(sim):
     assert "DROPPED" in console.handle("list", sim)
     assert "발행 재개" in console.handle(f"resume {T}", sim)
     assert "알 수 없는 시나리오" in console.handle(f"set {T} boom", sim)
-    assert "없는 센서" in console.handle("set rack-z99 normal", sim)
+    assert "없는 센서" in console.handle("set temp-r99-01 normal", sim)
     assert "사용법" in console.handle("set only-one-arg", sim)
     assert "알 수 없는 명령" in console.handle("dance", sim)
     console.handle("quit", sim)

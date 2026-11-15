@@ -29,7 +29,7 @@ DESCRIPTIONS = {
     SPIKE: "1회만 임계 초과, 이후 자동으로 normal",
     SUSTAINED: "계속 임계 초과",
     DRIFT: "매 주기 조금씩 상승",
-    INVALID: "잘못된 메시지 (필드 누락, 타입 오류, ID 불일치, JSON 아님)",
+    INVALID: "스키마 위반 메시지 (seq 누락, 단위 불일치, 값 타입, 범위 밖, ts 형식, JSON 아님)",
     DUPLICATE: "같은 메시지(같은 seq)를 2번 발행",
     OUT_OF_ORDER: "2건씩 묶어 순서를 뒤집어 발행",
     BURST: "한 주기에 burst_per_tick건 발행",
@@ -52,8 +52,7 @@ class SensorRuntime:
             raise ValueError(f"알 수 없는 시나리오: {name}")
         if self.scenario == DRIFT and name != DRIFT:
             self.sensor.recover()
-        self._held = None
-        self.scenario = name
+        self.scenario = name            # 보류 중인 out_of_order 메시지는 다음 produce에서 내보냄
 
 
 def _valid(rt: SensorRuntime, seqs: SeqCounter, value: float) -> dict:
@@ -61,20 +60,30 @@ def _valid(rt: SensorRuntime, seqs: SeqCounter, value: float) -> dict:
     return message.build(s.sensor_id, s.sensor_type, value, s.model.unit, seqs.next(s.sensor_id))
 
 
+INVALID_KINDS = ("missing_seq", "unit_mismatch", "value_type", "out_of_range", "bad_ts", "not_json")
+_WRONG_UNIT = {"C": "%", "%": "C", "kW": "C", "mm/s": "C", "bool": "C"}
+
+
 def _invalid_payload(rt: SensorRuntime, seqs: SeqCounter) -> bytes:
-    """잘못된 메시지를 종류별로 돌아가며 만든다."""
+    """스키마 위반 메시지를 종류별로 돌아가며 만든다.
+
+    not_json은 IoT Rule에서 JSON 파싱 오류로 실패해 SQS까지 가지 않는다(에러 액션 → 로그).
+    나머지는 SQS로 가고 worker가 스키마 검증에서 걸러 로그 + 삭제한다.
+    """
     base = _valid(rt, seqs, rt.sensor.next_normal())
-    kind = rt._invalid_idx % 5
+    kind = INVALID_KINDS[rt._invalid_idx % len(INVALID_KINDS)]
     rt._invalid_idx += 1
-    if kind == 0:                       # 필수 필드 누락
-        base.pop("value")
-    elif kind == 1:                     # 값 타입 오류
+    if kind == "missing_seq":
+        base.pop("seq")
+    elif kind == "unit_mismatch":
+        base["unit"] = _WRONG_UNIT[base["unit"]]
+    elif kind == "value_type":
         base["value"] = "not-a-number"
-    elif kind == 2:                     # 토픽과 본문의 sensor_id 불일치
-        base["sensor_id"] = "unknown-sensor"
-    elif kind == 3:                     # ts 형식 오류
+    elif kind == "out_of_range":        # 물리적으로 불가능한 값 (스키마 범위 밖)
+        base["value"] = 999.0
+    elif kind == "bad_ts":
         base["ts"] = "yesterday"
-    else:                               # JSON이 아님
+    else:
         return b"this is not json"
     return message.encode(base)
 
@@ -83,7 +92,14 @@ def produce(rt: SensorRuntime, seqs: SeqCounter, burst_per_tick: int) -> list[by
     """한 주기 동안 이 센서가 발행할 페이로드들. dropped면 빈 목록."""
     if rt.dropped:
         return []
+    out = _produce(rt, seqs, burst_per_tick)
+    if rt.scenario != OUT_OF_ORDER and rt._held is not None:
+        out.append(rt._held)            # out_of_order에서 빠져나올 때 보류분을 버리지 않음 (뒤늦게 도착)
+        rt._held = None
+    return out
 
+
+def _produce(rt: SensorRuntime, seqs: SeqCounter, burst_per_tick: int) -> list[bytes]:
     s = rt.sensor
     sc = rt.scenario
 
