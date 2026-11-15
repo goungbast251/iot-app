@@ -13,7 +13,7 @@ AWS 서비스와 IoT Rule을 로컬에서 대신한다. 실제 AWS(step3~4)에�
 앱 코드는 boto3 표준 환경 변수 `AWS_ENDPOINT_URL`만 보고 대상을 바꾼다. 실제 AWS에서는 이 값을 비우면 된다.
 
 ```
-시뮬레이터 → [Mosquitto] → 브리지 → [SQS iot-ingest-queue] → sensor-worker → [DynamoDB 테이블 6개] ← dashboard-api (:8000)
+시뮬레이터 → [Mosquitto] → 브리지 → [SQS iot-ingest-queue] → sensor-worker → [DynamoDB 테이블 6개] ← dashboard-api (:8000) ← web (:5173)
                                  ↘ 규칙 에러 로그                              ↘ [SNS] → [iot-alert-inbox]
 ```
 
@@ -29,9 +29,11 @@ pip install -r local/requirements.txt \
             -r services/dashboard-api/requirements.txt -r services/dashboard-api/requirements-dev.txt
 ```
 
+web을 띄우려면 Node.js 22가 필요하다 (설치: [services/web/README.md](../services/web/README.md#nodejs-설치-wsl-처음-한-번)), 그다음 `cd services/web && npm install`.
+
 Mosquitto는 설치하면 서비스로 자동 실행된다 (`systemctl status mosquitto`). WSL에서 안 떠 있으면 `sudo service mosquitto start`.
 
-## 실행 (터미널 5개, 모두 `iot-app`에서 `source .venv/bin/activate && source local/env.local.sh` 후)
+## 실행 (터미널 6개, 모두 `iot-app`에서 `source .venv/bin/activate && source local/env.local.sh` 후)
 
 ```bash
 # 터미널 1: moto 서버 (메모리 저장 → 재시작하면 큐 · 테이블이 사라짐)
@@ -47,7 +49,10 @@ cd services/sensor-worker && python -m app.main
 # 터미널 4: dashboard-api (http://localhost:8000/api/docs)
 cd services/dashboard-api && uvicorn app.main:app --port 8000
 
-# 터미널 5: 시뮬레이터 (실행 중 set/drop/list 명령 입력)
+# 터미널 5: web (http://localhost:5173 브라우저로 열기)
+cd services/web && npm run dev
+
+# 터미널 6: 시뮬레이터 (실행 중 set/drop/list 명령 입력)
 cd simulator && python -m sim --publisher mqtt
 ```
 
@@ -55,7 +60,7 @@ cd simulator && python -m sim --publisher mqtt
 
 ## 확인: 지금 돌고 있는 흐름을 눈으로 보기
 
-여섯 번째 터미널에서 `source .venv/bin/activate && source local/env.local.sh` 후 실행한다.
+일곱 번째 터미널에서 `source .venv/bin/activate && source local/env.local.sh` 후 실행한다.
 흐름의 단계마다 메시지가 실제로 지나갔는지 들여다보는 명령이다.
 
 ```
@@ -149,6 +154,18 @@ curl -s localhost:8000/api/anomalies | python -m json.tool
 끊김 판정 확인: 시뮬레이터에서 `drop humidity-r02-01` → 15초 뒤 `connection: "stale"`, 60초 뒤 `"offline"`.
 시뮬레이터를 끄고 1분 지나면 6개 모두 offline → `summary.pipeline_down: true` (수집 경로 장애).
 
+### ⑨ 대시보드 화면
+
+http://localhost:5173 을 브라우저로 연다. 시뮬레이터에서 아래를 차례로 해 보면 화면이 바뀌는 것을 볼 수 있다.
+
+| 시뮬레이터 명령 | 화면 |
+|---|---|
+| `set temp-r01-01 sustained` | 랙 r01 온도 칸이 위험 ◆, 3초 뒤 이상징후에 "발생 위험" |
+| `set temp-r02-01 drift` | 그래프에 경고선을 넘고 위험선이 나타남, 이상징후에 "발생 경고" → "악화 위험" |
+| `set all normal` | 모두 정상 ●, 이상징후에 "복구" |
+| `drop humidity-r02-01` | 15초 뒤 "마지막 수신 N초 전" ◑, 60초 뒤 응답 없음 ⊘ (칸이 흐려짐) |
+| `drop all` 후 1분 | 맨 위에 수집 경로 장애 배너 |
+
 ### worker 없이 큐 내용 보기
 
 ```bash
@@ -181,4 +198,4 @@ python -m pytest -q local/tests                              # 8 passed
 |---|---|---|
 | 언제 | 실제로 띄워 놓고 | 코드를 고친 뒤 |
 | 무엇을 | 흐름이 끝까지 이어졌나 | 고치다가 망가뜨린 게 없나 |
-| 준비 | moto · Mosquitto · 브리지 · worker · api · 시뮬레이터 실행 중 | 없음 |
+| 준비 | moto · Mosquitto · 브리지 · worker · api · web · 시뮬레이터 실행 중 | 없음 |
