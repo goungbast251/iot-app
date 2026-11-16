@@ -9,7 +9,7 @@
 | step1 | 로컬 직접 실행 (이미지 · 컨테이너 없음) | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [안내서](step1-runbook.md) | 완료 (11/16) |
 | step2 | Docker 이미지 · 컨테이너 (`docker run`, compose 없음), 2.1 ~ 2.4 작업은 하지 않은 기본 형태 | Dockerfile 5개(줄별 설명), 최소 `.dockerignore`(비밀 정보 등), HEALTHCHECK, 레지스트리 push(linux/amd64), [안내서](step2-runbook.md) | 완료 (11/16) |
 | **step2.1** | root가 아닌 사용자로 실행 (**sensor-worker · dashboard-api · web 3개만**, 11/17 결정) | 컨테이너 안의 실행 사용자 확인 결과, [step2.1 안내서](step2.1-runbook.md) (3개 기준), [이전 안내서 1장](step2x-runbook.md#1-step21-root가-아닌-사용자로-실행) (5개 기준), [보고서 1장](step2x-report.md#1-step21-root가-아닌-사용자로-실행) | 완료 (11/16) |
-| **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계, [안내서 2장](step2x-runbook.md#2-step22-이미지-빌드-속도-최적화), [보고서 2장](step2x-report.md#2-step22-이미지-빌드-속도-최적화) | 완료 (11/16) |
+| **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) (**3개만**, 11/17 다시 정리) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계, [step2.2 안내서](step2.2-runbook.md) (3개 기준, 개선 전 = `:step2`), [이전 안내서 2장](step2x-runbook.md#2-step22-이미지-빌드-속도-최적화), [보고서 2장](step2x-report.md#2-step22-이미지-빌드-속도-최적화) | 완료 (11/16) |
 | **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표 | 다음 |
 | **step2.4** | Compose로 APP · DB 함께 실행 | `compose.yaml`과 실행 결과 | |
 | step3 | EC2 위 Kubernetes (EKS 아님), 실제 IoT Core · SQS · DynamoDB · SNS | 매니페스트(Kustomize), 같은 시나리오 통과 | 11/19 이후 (EC2는 11/18부터) |
@@ -19,7 +19,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 ## 2. step2.1 ~ 2.4 세부 계획
 
-> **11/17 결정:** step2.1 ~ 2.3은 서비스 이미지 3개(`iot-sensor-worker`, `iot-dashboard-api`, `iot-web`)만 대상으로 한다. bridge(`iot-local`) · 시뮬레이터는 step2 이미지 그대로. step2.1은 [step2.1 안내서](step2.1-runbook.md)로 다시 정리했다 (step2 코드 `87293bb` + 커밋 `93506dc`의 Dockerfile 3개). step2.2는 아직 이미지 5개 기준(11/16)으로 남아 있고, 3개 기준으로 다시 할지는 나중에 정한다. 아래 본문의 "5개"는 11/16 기준 기록이다.
+> **11/17 결정:** step2.1 ~ 2.3은 서비스 이미지 3개(`iot-sensor-worker`, `iot-dashboard-api`, `iot-web`)만 대상으로 한다. bridge(`iot-local`) · 시뮬레이터는 step2 이미지 그대로. step2.1은 [step2.1 안내서](step2.1-runbook.md)로 다시 정리했다 (step2 코드 `87293bb` + 커밋 `93506dc`의 Dockerfile 3개). step2.2도 [step2.2 안내서](step2.2-runbook.md)로 3개 기준으로 다시 정리했다 (개선 전 = `:step2`, 개선 후 = main Dockerfile. 스크립트 변수 `IMAGES="sensor-worker dashboard-api web"`, `up.sh`의 `TOOLS_TAG=step2`). 소스 한 줄 재빌드 43.2초 → 2.5초, 부품 목록 42.5초 → 28.2초 (3개 합계, 3회 중앙값). 아래 본문의 "5개"는 11/16 기준 기록이다.
 
 ### 공통 규칙
 
