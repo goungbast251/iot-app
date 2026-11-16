@@ -1,130 +1,149 @@
-# step1 실행 안내서: 이 문서만 보고 혼자 따라 하기
+# step1 따라 하기: 명령을 복사해서 붙여 넣기만 하면 되는 안내서
 
-이 문서는 **빈 WSL(Ubuntu)에서 시작해** step1 전체를 띄우고, 모든 시나리오가 설계대로 동작하는지 직접 확인하는 순서를 적은 것이다.
-명령은 위에서 아래로 **적힌 순서대로** 실행한다. 각 단계 끝의 **"확인"** 이 기대한 대로 나와야 다음 단계로 넘어간다.
-안 되면 그 자리에서 [6. 문제 해결](#6-문제-해결)을 본다.
+이 문서만 있으면 **개발을 몰라도** step1(센서 모니터링 시스템 전체)을 내 컴퓨터에 띄우고, 모든 기능이 제대로 도는지 직접 확인할 수 있다.
 
-> 이 문서의 명령과 "정상 출력 예"는 2026-11-16에 새로 받은 레포(커밋 `c2f0158`)에서 그대로 실행해 확인한 것이다.
-> 값(온도, 시각, seq 등)은 매번 달라지므로 **형태**가 같으면 정상이다.
+- 회색 상자 안의 명령을 **복사해서 붙여 넣고 Enter**만 누르면 된다. 고쳐 쓸 곳은 없다.
+- 상자마다 **"이렇게 보이면 성공"** 그림이 있다. 내 화면과 그림을 비교해서 같으면 다음으로 넘어간다.
+- 다르면 그 자리에서 멈추고 [6장 문제 해결](#6-문제-해결)에서 같은 증상을 찾는다.
+
+> 그림 속 화면은 2026-11-16에 새로 받은 레포에서 이 문서의 명령을 그대로 실행해 찍은 **실제 화면**이다.
+> 시각, 온도 같은 숫자와 사용자 이름(`user@PC`)은 내 화면과 다를 수 있다. **모양과 굵은 글자**가 같으면 성공이다.
+> 노란 글자(`← ...`)와 노란 테두리는 설명을 위해 덧붙인 것이다.
 
 ---
 
-## 0. 시작 전에
+## 목차
 
-### 0.1 완료 기준
+- [0. 시작 전에 알아 둘 것](#0-시작-전에-알아-둘-것)
+- [1. 준비하기 (처음 한 번만)](#1-준비하기-처음-한-번만)
+- [2. 띄우기 (할 때마다)](#2-띄우기-할-때마다)
+- [3. 기능 하나씩 확인하기 (시나리오 9개)](#3-기능-하나씩-확인하기-시나리오-9개)
+- [4. 끄기와 다시 켜기](#4-끄기와-다시-켜기)
+- [5. 자동 테스트](#5-자동-테스트)
+- [6. 문제 해결](#6-문제-해결)
+- [7. 용어 풀이](#7-용어-풀이)
+- [8. 한눈에 보기 (부록)](#8-한눈에-보기-부록)
 
-아래 13개를 모두 확인하면 step1을 혼자 해낸 것이다. 끝나면 체크해 본다.
+---
 
-- [ ] 1. 자동 테스트 4묶음이 모두 통과 (8 · 27 · 24 · 11개)
-- [ ] 2. 프로세스 6개(moto, 브리지, worker, API, web, 시뮬레이터)를 띄우고 각자 정상 출력 확인
-- [ ] 3. 브라우저 대시보드에 센서 6개가 "모두 정상"으로 보임
-- [ ] 4. spike: 1회 튄 값은 알림 없음
-- [ ] 5. sustained: 약 15초 뒤 위험 알림 → normal로 바꾸면 복구 알림
-- [ ] 6. 5분 안에 같은 알림 반복 → "알림 생략(중복 방지)"
-- [ ] 7. drift: 경고 알림 → 위험(악화) 알림
-- [ ] 8. invalid: JSON 아닌 메시지는 규칙 에러 로그, 나머지 5종은 worker가 버림
-- [ ] 9. duplicate · out_of_order: 중복 · 늦은 메시지로 집계되고 상태는 안 망가짐
-- [ ] 10. burst: 처리 건수가 한 번에 50 넘게 늘어남
-- [ ] 11. drop: 15초 뒤 지연, 60초 뒤 응답 없음
-- [ ] 12. drop all: 60초 뒤 "수집 경로 장애"
-- [ ] 13. 모두 끄고, 다시 켜서 같은 화면이 나옴
+## 0. 시작 전에 알아 둘 것
 
-### 0.2 걸리는 시간
+### 0.1 이 문서의 순서
+
+![이 문서의 순서](images/runbook/order.png)
 
 | 부분 | 처음 | 두 번째부터 |
 |---|---|---|
-| 1. 준비 (설치) | 20~30분 | 없음 |
-| 2. 실행 | 10분 | 3분 |
-| 3. 시나리오 확인 | 15분 | 15분 |
+| 1장 준비 (설치) | 30분쯤 | 안 함 |
+| 2장 띄우기 | 10분 | 3분 |
+| 3장 기능 확인 | 15분 | 15분 |
 
-### 0.3 전체 그림
+### 0.2 무엇을 띄우는가
 
-```
-T6 시뮬레이터 ──MQTT──▶ Mosquitto(:1883) ──▶ T2 브리지 ──▶ [SQS] ──▶ T3 worker ──▶ [DynamoDB 6개]
-  (센서 6개)             (= IoT Core)       (= IoT Rule)     │                 │            ▲
-                                                             │                 └─▶ [SNS] ─▶ [알림 확인 큐]
-                                                    T1 moto(:5000) = SQS · SNS · DynamoDB를 대신함
-                                                                                              │
-                                     브라우저 ◀── T5 web(:5173) ◀── T4 dashboard-api(:8000) ◀──┘
-```
+센서 6개(가짜)가 보내는 값을 받아서, 이상하면 알림을 보내고, 화면에 보여주는 시스템이다. 식당에 비유하면 이렇다.
 
-### 0.4 이 문서의 표기
+![step1 전체 흐름: 식당 비유](images/runbook/flow.png)
 
-| 표기 | 뜻 |
-|---|---|
-| **T1 ~ T7** | 터미널 번호. WSL 터미널 창(또는 탭)을 7개 쓴다. 각 프로세스는 자기 터미널에 계속 떠 있어야 한다 |
-| `$` 없는 코드 블록 | 그대로 복사해서 붙여 넣는 명령. **한 줄씩** 붙여 넣는다 (긴 블록을 한 번에 붙이면 줄이 잘리는 일이 있었다) |
-| "정상 출력 예" | 명령을 실행했을 때 화면에 나와야 하는 모양 |
-| "확인" | 다음으로 넘어가기 전에 반드시 맞춰 볼 것 |
-| `<...>` | 내 값으로 바꿔 넣는 자리 |
+프로그램 6개를 각자 다른 터미널 탭에 띄운다. 7번째 탭은 확인할 때 쓴다.
 
-사용하는 포트: **1883** Mosquitto, **5000** moto, **8081** worker, **8000** dashboard-api, **5173** web
+![터미널 7개를 이렇게 쓴다](images/runbook/terminals.png)
+
+### 0.3 터미널 기본 조작
+
+**터미널**은 글자로 컴퓨터에 명령을 내리는 검은 창이다. 이 문서에서는 Windows의 **Ubuntu** 창을 쓴다.
+
+![터미널 기본 조작](images/runbook/keys.png)
+
+![명령 복사해서 붙여 넣기](images/runbook/copy-paste.png)
+
+꼭 기억할 세 가지:
+
+1. 붙여 넣기는 **마우스 오른쪽 클릭** (또는 `Ctrl` + `Shift` + `V`). `Ctrl` + `V`는 안 된다.
+2. `Ctrl` + `C`는 터미널에서 **복사가 아니라 끄기**다.
+3. `sudo`가 비밀번호를 물으면 **쳐도 화면에 안 보이는 게 정상**이다. 그냥 치고 Enter.
+
+### 0.4 다 끝났는지 판단하는 기준
+
+아래 13개를 모두 체크하면 step1을 혼자 해낸 것이다.
+
+- [ ] 1. 자동 테스트 4묶음 통과 (8 · 27 · 24 · 11개)
+- [ ] 2. 프로그램 6개를 띄우고 각자 "이렇게 보이면 성공" 확인
+- [ ] 3. 브라우저 화면에 센서 6개가 "모두 정상"으로 보임
+- [ ] 4. 1회 튄 값(spike)은 알림 없음
+- [ ] 5. 계속 높은 값(sustained) → 위험 알림 → 되돌리면 복구 알림
+- [ ] 6. 5분 안에 같은 알림이 반복되면 "알림 생략"
+- [ ] 7. 서서히 오르는 값(drift) → 경고 알림 → 위험(악화) 알림
+- [ ] 8. 잘못된 메시지(invalid)는 걸러짐
+- [ ] 9. 중복 · 순서 뒤바뀐 메시지가 상태를 망가뜨리지 않음
+- [ ] 10. 한꺼번에 많이(burst) 와도 다 처리됨
+- [ ] 11. 센서 하나가 끊기면(drop) 15초 뒤 "지연", 60초 뒤 "응답 없음"
+- [ ] 12. 센서 전부가 끊기면 "수집 경로 장애"
+- [ ] 13. 모두 끄고 다시 켜서 같은 화면이 나옴
 
 ---
 
-## 1. 준비 (처음 한 번만)
+## 1. 준비하기 (처음 한 번만)
 
-### 1.1 WSL Ubuntu 확인
+Windows **시작 메뉴**에서 **Ubuntu**를 찾아 연다. 검은 창이 뜨고 맨 아래에 `이름@컴퓨터:~$` 같은 줄이 보이면 준비된 것이다.
+이 장의 명령은 모두 **이 창 하나**에서 차례로 실행한다.
 
-Windows 시작 메뉴에서 **Ubuntu**를 열고 실행한다.
+### 1.1 Ubuntu와 Python 버전 확인
 
 ```bash
 lsb_release -ds
 python3 --version
 ```
 
-정상 출력 예:
-```
-Ubuntu 24.04.1 LTS
-Python 3.12.3
-```
+이렇게 보이면 성공 (숫자는 달라도 된다):
 
-확인: Python이 **3.10 이상**이면 된다.
+![Python 버전 확인](images/runbook/s-python.png)
 
-### 1.2 기본 패키지 설치
+`Ubuntu 22.04` 이상, `Python 3.10` 이상이면 된다.
+
+### 1.2 필요한 프로그램 설치
+
+비밀번호를 물으면 Ubuntu 비밀번호를 친다 (화면에 안 보여도 정상).
 
 ```bash
 sudo apt update
-sudo apt install -y git curl python3-venv python3-pip mosquitto mosquitto-clients
+sudo apt install -y git curl python3-venv python3-pip mosquitto mosquitto-clients psmisc
 ```
 
-`sudo` 비밀번호는 Ubuntu 사용자 비밀번호다. 마지막 줄에 오류 없이 끝나면 된다.
+글자가 많이 지나가고, 마지막에 `$`가 다시 나오면 끝이다. `E:`로 시작하는 줄이 없으면 성공이다.
 
-### 1.3 Mosquitto(로컬 MQTT 브로커) 켜고 확인
+> 설치하는 것: `git`(레포 받기), `curl`(웹 주소 확인), `python3-venv`(Python 작업 공간), `mosquitto`(센서 값을 받는 창구), `psmisc`(문제 해결용 도구)
 
-Mosquitto는 실제 AWS IoT Core를 대신하는 MQTT 브로커다. 설치하면 보통 자동으로 켜진다.
+### 1.3 Mosquitto(센서 값 접수 창구) 켜고 시험하기
 
 ```bash
 sudo service mosquitto start
 service mosquitto status
 ```
 
-정상 출력 예 (둘 중 하나):
-```
- * mosquitto is running
-```
-```
-● mosquitto.service - Mosquitto MQTT Broker
-     Active: active (running) ...
-```
+`mosquitto is running` 또는 `active (running)`이 보이면 켜진 것이다.
 
-보내고 받기가 되는지 시험한다. 첫 줄을 실행하고 **1초쯤 기다렸다가** 둘째 줄을 실행한다:
+보내고 받기가 되는지 시험한다. 아래 상자를 **통째로** 붙여 넣는다:
 
 ```bash
 mosquitto_sub -h localhost -t test -C 1 &
+sleep 1
 mosquitto_pub -h localhost -t test -m hello
+sleep 1
 ```
 
-정상 출력 예:
+이렇게 보이면 성공:
+
 ```
+[1] 12345
 hello
+[1]+  Done                    mosquitto_sub -h localhost -t test -C 1
 ```
 
-확인: `hello`가 한 번 나오면 브로커가 동작한다. 안 나오면 [문제 해결 P1](#p1-mqtt-연결-실패--mosquitto가-안-켜짐).
+`hello`가 한 번 나오면 된다 (숫자 `12345`는 매번 다르다). 안 나오면 [P1](#p1-mqtt-연결-실패--mosquitto가-안-켜짐).
 
-### 1.4 Node.js 22 설치 (화면용)
+### 1.4 Node.js 설치 (화면 프로그램용)
 
-Ubuntu의 기본 nodejs는 너무 오래돼서 nvm으로 설치한다. 세 줄을 차례로:
+아래 상자를 통째로 붙여 넣는다. 1~2분 걸린다.
 
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
@@ -132,51 +151,60 @@ source ~/.bashrc
 nvm install 22
 ```
 
+확인:
+
 ```bash
 node --version
 npm --version
 ```
 
-정상 출력 예:
+이렇게 보이면 성공:
+
 ```
 v22.x.x
 10.x.x
 ```
 
-확인: node가 **v22**로 시작한다. `nvm: command not found`면 터미널을 닫고 다시 연 뒤 `nvm install 22`부터.
+`v22`로 시작하면 된다. `nvm: command not found`가 나오면 Ubuntu 창을 **닫았다가 다시 열고** `nvm install 22`부터 다시 한다.
 
-### 1.5 레포 받기
+### 1.5 레포(프로젝트 파일) 받기
 
-레포 위치는 `~/iot-cloud/iot-app`으로 한다. **둘 중 해당하는 쪽만** 한다.
+**둘 중 내 상황에 맞는 것 하나만** 한다.
 
-**(가) 이미 받아 둔 경우** (지금까지 작업한 노트북):
+**(가) 지금까지 작업하던 노트북** (이미 `~/iot-cloud/iot-app`이 있음):
 
 ```bash
 cd ~/iot-cloud/iot-app
-git status
 git pull
 ```
 
-확인: `git status`에 `Your branch is up to date` 또는 바뀐 파일 없이 나오고, `git pull`이 오류 없이 끝난다.
-내가 고친 파일이 있다고 나오면 [문제 해결 P11](#p11-git-pull이-안-됨).
+`Already up to date.` 또는 바뀐 파일 목록이 나오면 성공. `error`가 나오면 [P11](#p11-git-pull이-안-됨).
 
-**(나) 처음 받는 경우** (새 컴퓨터). Private 레포라서 GitHub 로그인이 먼저 필요하다:
+**(나) 새 컴퓨터** (아직 아무것도 없음). 비공개 레포라서 GitHub 로그인이 먼저 필요하다:
 
 ```bash
 sudo apt install -y gh
 gh auth login
 ```
 
-질문에는 차례로 `GitHub.com` → `HTTPS` → `Y` → `Login with a web browser`를 고르고, 화면의 코드를 브라우저에 입력한다.
+`gh auth login`이 묻는 질문에는 방향키로 고르고 Enter:
+
+| 질문 | 고를 것 |
+|---|---|
+| Where do you use GitHub? | `GitHub.com` |
+| What is your preferred protocol? | `HTTPS` |
+| Authenticate Git with your GitHub credentials? | `Y` |
+| How would you like to authenticate? | `Login with a web browser` |
+
+화면에 나온 8자리 코드를 적어 두고 Enter → 브라우저가 열리면 코드를 입력하고 승인한다. `Logged in as goungbast251`이 나오면 다음 상자:
 
 ```bash
 mkdir -p ~/iot-cloud
 cd ~/iot-cloud
 gh repo clone goungbast251/iot-app
-cd iot-app
 ```
 
-두 경우 모두 확인:
+**(가)(나) 둘 다** 마지막에 확인:
 
 ```bash
 cd ~/iot-cloud/iot-app
@@ -184,17 +212,13 @@ git log --oneline -1
 ls
 ```
 
-정상 출력 예:
-```
-c2f0158 feat(web): 대시보드 다시 설계 - 한 화면에 센서 6개 전부
-Jenkinsfile  README.md  docs  local  schema  scripts  services  simulator
-```
+이렇게 보이면 성공 (맨 위 커밋 번호와 글은 달라도 된다):
 
-확인: 커밋이 `c2f0158`이거나 그보다 최신이고, `local`, `services`, `simulator` 폴더가 보인다.
+![레포 받기 확인](images/runbook/s-repo.png)
 
-### 1.6 Python 가상환경과 패키지
+`local`, `services`, `simulator` 폴더가 보여야 한다.
 
-레포 안에 가상환경 하나(`.venv`)를 만들고 모든 Python 구성 요소의 패키지를 넣는다.
+### 1.6 Python 작업 공간(가상환경) 만들고 부품 설치
 
 ```bash
 cd ~/iot-cloud/iot-app
@@ -203,715 +227,773 @@ source .venv/bin/activate
 pip install --upgrade pip
 ```
 
-확인: 프롬프트 맨 앞에 `(.venv)`가 붙는다.
+이렇게 보이면 성공 — 줄 맨 앞에 **`(.venv)`** 가 붙는다:
 
-패키지 설치 (한 줄이 길지만 한 번에 붙여 넣는다. 끝의 `\`가 줄을 이어 준다):
+![가상환경 만들기](images/runbook/s-venv.png)
+
+이어서 부품(패키지)을 설치한다. 아래 상자를 **통째로** 붙여 넣는다. 1~3분 걸린다.
 
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
 pip install -r local/requirements.txt \
   -r simulator/requirements.txt -r simulator/requirements-dev.txt \
   -r services/sensor-worker/requirements.txt -r services/sensor-worker/requirements-dev.txt \
   -r services/dashboard-api/requirements.txt -r services/dashboard-api/requirements-dev.txt
-```
-
-확인 (실행 파일 3개의 위치가 나와야 한다):
-
-```bash
 which moto_server uvicorn pytest
 ```
 
-정상 출력 예:
-```
-/home/<사용자>/iot-cloud/iot-app/.venv/bin/moto_server
-/home/<사용자>/iot-cloud/iot-app/.venv/bin/uvicorn
-/home/<사용자>/iot-cloud/iot-app/.venv/bin/pytest
-```
+이렇게 보이면 성공 — `Successfully installed ...`와, 마지막에 `.venv/bin/...` 3줄:
 
-### 1.7 web 패키지
+![패키지 설치](images/runbook/s-pip.png)
+
+### 1.7 화면 프로그램 부품 설치
 
 ```bash
 cd ~/iot-cloud/iot-app/services/web
 npm install
-cd ~/iot-cloud/iot-app
 ```
 
-정상 출력 예:
-```
-added 21 packages in 3s
-found 0 vulnerabilities
-```
+이렇게 보이면 성공 (`found 0 vulnerabilities`):
+
+![npm install](images/runbook/s-npm.png)
 
 ### 1.8 자동 테스트로 설치 확인
 
-아무것도 띄우지 않은 상태에서 한다. 테스트는 메모리 안에 가짜 AWS를 만들어 코드를 검사한다.
+설치가 제대로 됐는지 프로그램이 스스로 검사한다 (아무것도 띄우지 않은 상태에서). 상자를 **통째로** 붙여 넣는다:
 
 ```bash
 cd ~/iot-cloud/iot-app
 source .venv/bin/activate
 python -m pytest -q local/tests
-```
-```bash
 cd ~/iot-cloud/iot-app/simulator && python -m pytest -q
-```
-```bash
 cd ~/iot-cloud/iot-app/services/sensor-worker && python -m pytest -q
-```
-```bash
 cd ~/iot-cloud/iot-app/services/dashboard-api && python -m pytest -q
-```
-```bash
 cd ~/iot-cloud/iot-app && python schema/validate_examples.py
 ```
 
-정상 출력 예 (각 명령의 마지막 줄):
-```
-8 passed
-27 passed
-24 passed
-11 passed, 1 warning      ← warning은 라이브러리 안내 문구라 무시해도 된다
-PASS  ... (4줄 모두 PASS)
-```
+이렇게 보이면 성공 — **`8 passed`, `27 passed`, `24 passed`, `11 passed`**, `PASS` 4줄:
 
-확인: 완료 기준 1번 체크. `no tests ran`이 나오면 [P10](#p10-no-tests-ran).
+![자동 테스트](images/runbook/s-tests.png)
 
-### 1.9 포트가 비었는지 확인
+`11 passed, 1 warning`의 warning은 부품 쪽 안내 문구라 무시해도 된다. → **완료 기준 1번 체크**
+
+`failed`나 `error`가 보이면 [P4](#p4-modulenotfounderror), `no tests ran`이면 [P10](#p10-no-tests-ran).
+
+### 1.9 사용할 포트(통로 번호)가 비었는지 확인
 
 ```bash
-ss -ltn | grep -E ':(5000|8000|8081|5173) '
+ss -ltn | grep -E ':(5000|8000|8081|5173) ' ; echo 검사 끝
 ```
 
-확인: **아무것도 안 나오면** 정상이다 (1883은 Mosquitto라 떠 있는 게 맞다). 뭔가 나오면 [P6](#p6-address-already-in-use-포트-사용-중).
+`검사 끝` **한 줄만** 나오면 성공이다. 그 위에 다른 줄이 있으면 [P6](#p6-address-already-in-use-포트-사용-중).
+
+준비 끝. 이 Ubuntu 창은 닫아도 된다.
 
 ---
 
-## 2. 실행 (매번 이 순서대로)
+## 2. 띄우기 (할 때마다)
 
-### 2.0 터미널 준비
+프로그램을 **T1 → T6 순서대로** 하나씩 띄우고, 띄울 때마다 "이렇게 보이면 성공"을 확인한다.
+띄운 탭은 **닫지 말고 그대로 둔다** (닫으면 그 프로그램이 꺼진다).
 
-Ubuntu 터미널을 **7개** 연다 (Windows Terminal이면 `Ctrl+Shift+T`로 탭 추가).
-**모든 터미널에서 먼저** 아래 세 줄을 실행한다. 이걸 빠뜨리면 프로그램이 로컬이 아니라 실제 AWS로 접속하려 한다 ([P3](#p3-resourcenotfoundexception--테이블--큐가-없음)).
+### 2.0 탭 7개 열기
+
+1. 시작 메뉴에서 **Ubuntu**를 연다 → 이 창이 **T1**
+2. `Ctrl` + `Shift` + `T`를 6번 눌러 탭을 6개 더 연다 → 왼쪽부터 **T2, T3, T4, T5, T6, T7**
+3. 탭을 오가며 아래 명령을 넣는다
+
+> **중요:** T1~T7 명령 상자는 대부분 맨 앞 세 줄이 똑같다 (`cd ~/iot-cloud/iot-app`, `source .venv/bin/activate`, `source local/env.local.sh`).
+> 이 세 줄은 "프로젝트 폴더로 가서, Python 작업 공간을 켜고, 연습용 설정을 불러오는 것"이다. **빠뜨리면 프로그램이 진짜 AWS로 접속하려 한다** ([P3](#p3-resourcenotfoundexception--테이블--큐가-없음)).
+> 그래서 상자를 **통째로** 붙여 넣어야 한다.
+
+먼저 **T1** 에서 Mosquitto를 켠다 (이미 켜져 있어도 괜찮다):
+
+```bash
+sudo service mosquitto start
+```
+
+### 2.1 T1: moto 서버 (가짜 AWS)
+
+**T1** 탭에 붙여 넣는다:
 
 ```bash
 cd ~/iot-cloud/iot-app
 source .venv/bin/activate
 source local/env.local.sh
-```
-
-확인 (아무 터미널에서나):
-
-```bash
-echo $AWS_ENDPOINT_URL
-```
-
-정상 출력:
-```
-http://localhost:5000
-```
-
-시작 전 Mosquitto가 켜져 있는지 한 번 더:
-
-```bash
-sudo service mosquitto start
-```
-
-### 2.1 T1: moto 서버 (SQS · SNS · DynamoDB 대신)
-
-```bash
 moto_server -p 5000
 ```
 
-정상 출력 예:
-```
-WARNING: This is a development server. Do not use it in a production deployment...
- * Running on http://127.0.0.1:5000
-Press CTRL+C to quit
-```
+이렇게 보이면 성공 — **`Running on http://127.0.0.1:5000`**:
 
-확인: `Running on http://127.0.0.1:5000`. 이 터미널은 그대로 둔다 (요청이 올 때마다 로그가 쌓인다).
+![T1 moto 서버](images/runbook/r-t1.png)
 
-### 2.2 T2: 큐 · 테이블 만들기 → 브리지 (IoT Rule 대신)
+`WARNING: This is a development server`는 "연습용 서버"라는 안내라 무시한다. 이 탭은 계속 글자가 늘어나는데 정상이다.
 
-먼저 큐, 토픽, 테이블 6개, 임계치를 만든다.
+### 2.2 T2: 대기 줄 · 장부 만들기 → 브리지 켜기
+
+**T2** 탭에 붙여 넣는다:
 
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 python local/init_aws.py
-```
-
-정상 출력 예:
-```
-endpoint   http://localhost:5000
-queue      http://localhost:5000/123456789012/iot-ingest-queue  (보관 4일, maxReceiveCount 3)
-dlq        http://localhost:5000/123456789012/iot-ingest-dlq
-sns topic  arn:aws:sns:ap-northeast-2:123456789012:iot-alert-topic
-inbox      http://localhost:5000/123456789012/iot-alert-inbox  (로컬 전용: 알림 확인용)
-tables     새로 만듦 6개, 전체 6개
-thresholds 새로 넣음 3건
-```
-
-확인: `tables 새로 만듦 6개`, `thresholds 새로 넣음 3건`. (두 번째 실행부터는 `0개`, `0건`이 정상이다.)
-`AWS_ENDPOINT_URL이 비어 있습니다`가 나오면 2.0의 세 줄을 이 터미널에서 다시 실행한다.
-
-이어서 같은 터미널에서 브리지를 띄운다.
-
-```bash
 python local/rule_bridge.py
 ```
 
-정상 출력 예:
-```
-... INFO rule_bridge: 구독 시작: sensors/+/telemetry (브로커 localhost:1883) → SQS http://localhost:5000/123456789012/iot-ingest-queue
-```
+이렇게 보이면 성공 — **`새로 만듦 6개`**, **`새로 넣음 3건`**, **`구독 시작`**:
 
-확인: `구독 시작` 줄. `MQTT 연결 거부`나 아무 줄도 안 나오면 [P1](#p1-mqtt-연결-실패--mosquitto가-안-켜짐).
+![T2 init과 브리지](images/runbook/r-t2.png)
 
-### 2.3 T3: sensor-worker
+> `init_aws.py`는 가짜 AWS 안에 대기 줄(큐), 장부(테이블 6개), 알림 기준(임계치 3개)을 만든다. moto를 끄지 않고 두 번째 실행하면 `새로 만듦 0개`가 정상이다 (이미 있으니까).
+
+`AWS_ENDPOINT_URL이 비어 있습니다`가 나오면 [P5](#p5-aws_endpoint_url이-비어-있습니다).
+
+### 2.3 T3: worker (값 처리 담당)
+
+**T3** 탭에 붙여 넣는다:
 
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 cd services/sensor-worker
 python -m app.main
 ```
 
-정상 출력 예:
-```
-... INFO sensor_worker: HTTP :8081 (/healthz, /metrics)
-... INFO sensor_worker: 시작: 큐 http://localhost:5000/123456789012/iot-ingest-queue
-```
+이렇게 보이면 성공 — **`HTTP :8081`**, **`시작: 큐 ...`**:
 
-확인 (**T7**에서):
+![T3 worker](images/runbook/r-t3.png)
 
-```bash
-curl -s localhost:8081/healthz; echo
-```
+`시작 실패`가 나오고 바로 `$`로 돌아오면 [P9](#p9-worker가-시작-실패를-찍고-꺼짐--오류가-계속-찍힘).
 
-정상 출력:
-```
-ok
-```
+### 2.4 T4: dashboard-api (장부를 읽어 화면에 전달)
 
-### 2.4 T4: dashboard-api
+**T4** 탭에 붙여 넣는다:
 
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 cd services/dashboard-api
 uvicorn app.main:app --port 8000
 ```
 
-정상 출력 예:
-```
-INFO:     Application startup complete.
-INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
-```
+이렇게 보이면 성공 — **`Uvicorn running on http://127.0.0.1:8000`**:
 
-확인 (**T7**에서):
+![T4 dashboard-api](images/runbook/r-t4.png)
 
-```bash
-curl -s localhost:8000/healthz; echo
-curl -s localhost:8000/api/sensors; echo
-```
+### 2.5 T5: web (화면)
 
-정상 출력 예 (센서가 아직 없어서 `"sensors":[]`가 맞다):
-```
-{"status":"ok"}
-{"summary":{"total":0,"online":0,"stale":0,"offline":0,"alerting":0,"pipeline_down":false,...},"sensors":[]}
-```
-
-확인: 두 번째 줄이 `{"summary":...`로 시작한다. `Internal Server Error`면 [P2](#p2-api-500--endpointconnectionerror--moto가-꺼짐).
-
-### 2.5 T5: web (대시보드 화면)
+**T5** 탭에 붙여 넣는다 (이 탭만 세 줄이 다르다):
 
 ```bash
-cd services/web
+cd ~/iot-cloud/iot-app/services/web
 npm run dev
 ```
 
-정상 출력 예:
+이렇게 보이면 성공 — **`Local: http://localhost:5173/`**:
+
+![T5 web](images/runbook/r-t5.png)
+
+이제 **Windows의 Chrome이나 Edge**를 열고 주소창에 아래를 입력한다:
+
 ```
-  VITE v8.x.x  ready in 212 ms
-  ➜  Local:   http://localhost:5173/
+http://localhost:5173
 ```
 
-확인: Windows 브라우저(Chrome, Edge)에서 **http://localhost:5173** 을 연다.
-아직 센서가 없으므로 상단에 **"아직 들어온 센서 데이터가 없습니다. 시뮬레이터를 실행하세요"** 가 나오면 정상이다.
-빨간 띠로 **"dashboard-api에 연결할 수 없습니다"** 가 나오면 [P2](#p2-api-500--endpointconnectionerror--moto가-꺼짐).
+아직 센서를 안 켰으므로 이렇게 보이면 성공:
 
-### 2.6 T6: 시뮬레이터 (센서 6개)
+![센서 켜기 전 화면](images/runbook/web-empty.png)
+
+빨간 띠로 "dashboard-api에 연결할 수 없습니다"가 보이면 [P2](#p2-화면에-api-연결-실패--응답-500).
+
+### 2.6 T6: 시뮬레이터 (가짜 센서 6개)
+
+**T6** 탭에 붙여 넣는다:
 
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 cd simulator
 python -m sim --publisher mqtt
 ```
 
-정상 출력 예:
-```
-... INFO sim.publishers.mqtt: MQTT 연결됨: localhost:1883 (TLS=False)
-명령:
-  set <sensor_id|all> <scenario>   시나리오 전환
-  drop <sensor_id|all>             발행 중지 (센서 끊김)
-  resume <sensor_id|all>           발행 재개
-  list                             센서별 현재 상태
-  scenarios                        시나리오 목록
-  help                             이 도움말
-  quit                             종료
-... INFO sim.simulator: 시작: 센서 6개, 주기 5.0초, seq 시작값 1794791464248
-```
-
-확인: `MQTT 연결됨`과 `시작: 센서 6개, 주기 5.0초`.
-이 터미널은 **명령 입력 창**이다. 3장의 시나리오 명령을 여기에 입력하고 Enter를 누른다.
-바로 `list`를 입력해 본다:
+**`MQTT 연결됨`** 과 **`시작: 센서 6개, 주기 5.0초`** 가 나오면 성공이다. 이어서 이 탭에 `list`를 **입력하고 Enter**:
 
 ```
 list
 ```
 
-정상 출력 예:
-```
-  sensor           scenario
-  temp-r01-01      normal
-  humidity-r01-01  normal
-  power-r01-01     normal
-  temp-r02-01      normal
-  humidity-r02-01  normal
-  power-r02-01     normal
-```
+이렇게 보이면 성공 — 센서 6개가 모두 `normal`:
 
-### 2.7 T7: 전체가 이어졌는지 확인
+![T6 시뮬레이터](images/runbook/r-t6.png)
 
-시뮬레이터를 켜고 **10초쯤 기다린 뒤** T7에서 차례로:
+> **T6은 명령 입력 창이다.** 3장의 시나리오 명령(`set ...`, `drop ...`)은 모두 여기에 입력한다.
+
+### 2.7 T7: 처음부터 끝까지 이어졌는지 확인
+
+시뮬레이터를 켜고 **10초 기다린 뒤**, **T7** 탭에 붙여 넣는다:
 
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+curl -s localhost:8081/healthz; echo
+curl -s localhost:8000/healthz; echo
 python local/sqs_tool.py stats
-```
-
-정상 출력 예:
-```
-iot-ingest-queue     대기      0  처리중    0
-iot-ingest-dlq       대기      0  처리중    0
-```
-
-확인: 대기가 0 근처 (worker가 바로바로 가져감), DLQ 0.
-
-```bash
 python local/show.py state
+curl -s localhost:8081/metrics | grep -E '^sensor_worker_(messages|failures)_total'
 ```
 
-정상 출력 예:
-```
-sensor                  값 수준    알림      연속      마지막 수신
-humidity-r01-01     51.4% ok    ok       0         2초 전
-humidity-r02-01     49.8% ok    ok       0         2초 전
-power-r01-01       3.94kW ok    ok       0         2초 전
-power-r02-01       3.88kW ok    ok       0         2초 전
-temp-r01-01         24.2C ok    ok       0         2초 전
-temp-r02-01         24.1C ok    ok       0         2초 전
-```
+이렇게 보이면 성공:
 
-확인: 센서 6개, 모두 `ok`, 마지막 수신이 5초 이내.
+![T7 확인](images/runbook/r-t7.png)
 
-```bash
-curl -s localhost:8081/metrics | grep -E '^sensor_worker_(messages|failures)'
-```
+| 줄 | 뜻 | 성공 기준 |
+|---|---|---|
+| `ok`, `{"status":"ok"}` | worker와 API가 살아 있다 | 그대로 나옴 |
+| `iot-ingest-queue 대기 0` | 대기 줄에 밀린 값이 없다 (worker가 바로 가져감) | 0 근처 |
+| `iot-ingest-dlq 대기 0` | 처리에 3번 실패한 값이 없다 | 0 |
+| 센서 6줄 `ok` | 6개 센서 모두 정상, 몇 초 전에 받음 | 6줄 모두 ok |
+| `processed` / `failures_total 0.0` | 처리한 수 / 실패한 수 | 실패 0 |
 
-정상 출력 예:
-```
-sensor_worker_messages_total{result="processed"} 18.0
-sensor_worker_failures_total 0.0
-```
+브라우저(30초쯤 뒤):
 
-확인: processed가 5초마다 6씩 늘고, failures는 0.
+![모두 정상인 화면](images/runbook/web-normal.png)
 
-**브라우저**를 보면 상단이 **"● 센서 6개 모두 정상입니다"**, 아래에 랙 r01 · r02 × 온도 · 습도 · 전력 6칸에 그래프가 그려진다.
-→ 완료 기준 2, 3번 체크.
+| 번호 | 무엇 |
+|---|---|
+| ① | 한 줄 요약. 지금은 "센서 6개 모두 정상입니다" |
+| ② | 랙(서버 선반) 이름. 위 줄이 랙 r01, 아래 줄이 랙 r02 |
+| ③ | 측정 종류. 왼쪽부터 온도 · 습도 · 전력, 옆에 경고 · 위험 기준 |
+| ④ | 이상징후 목록 (아직 없음). 맨 아래 "지금 값 표로 보기" |
+| ⑤ | 센서 한 칸: 센서 이름, 지금 값, 상태(● 정상), 최근 5분 그래프. 노란 가로선이 경고 기준 |
+| ⑥ | 상태별 개수 (위험 · 경고 · 지연 · 응답 없음 · 정상) |
+| ⑦ | 그래프 기간 (5분 · 15분 · 60분) |
+
+→ **완료 기준 2번, 3번 체크**
 
 ---
 
-## 3. 시나리오 확인
+## 3. 기능 하나씩 확인하기 (시나리오 9개)
 
-**T6(시뮬레이터)에 명령을 입력**하고, 적힌 시간만큼 기다린 뒤 **T7과 브라우저**에서 확인한다.
-시뮬레이터 주기는 5초, 알림은 "연속 3회"라서 판정에 약 15초가 걸린다.
-알림은 실제 Slack · 이메일 대신 로컬 큐에 쌓이고 `python local/show.py alerts`로 꺼내 본다 (꺼낸 알림은 지워진다).
+### 3.0 확인하는 방법
 
-센서 ID: `temp-r01-01` `humidity-r01-01` `power-r01-01` `temp-r02-01` `humidity-r02-01` `power-r02-01`
+1. **T6(시뮬레이터)** 에 시나리오 명령을 **입력하고 Enter**
+2. 적힌 시간만큼 **기다린다** (센서는 5초마다 값을 보내고, 알림은 "3번 연속"이라 15초쯤 걸린다)
+3. **T7** 에 확인 명령을 붙여 넣고, **브라우저**를 본다
 
-임계치: 온도 경고 30 · 위험 33 / 습도 경고 30↓ 70↑ · 위험 20↓ 78↑ / 전력 경고 6 · 위험 7
+T6에 명령을 넣으면 이렇게 대답한다 (오타면 "알 수 없는 ..."이라고 알려 준다):
 
-### S1. spike: 1회 튄 값은 알림 없음
+![T6에 명령 입력하는 모습](images/runbook/sc-t6.png)
 
-T6:
+> **알림은 어디서 보나?** 실제로는 Slack · 이메일로 가지만, 연습용이라 컴퓨터 안의 "알림함"에 쌓인다.
+> `python local/show.py alerts`로 꺼내 본다. **한 번 꺼낸 알림은 지워진다.**
+
+센서 이름 6개: `temp-r01-01` `humidity-r01-01` `power-r01-01` `temp-r02-01` `humidity-r02-01` `power-r02-01`
+(temp = 온도, humidity = 습도, power = 전력, r01 = 랙 1번)
+
+알림 기준: 온도 경고 30도 · 위험 33도 / 습도 경고 30% 이하 또는 70% 이상 · 위험 20% 이하 또는 78% 이상 / 전력 경고 6kW · 위험 7kW
+
+> T7 확인 상자는 맨 앞 세 줄이 붙어 있다. T7 탭을 새로 열었거나 다른 명령을 쳤어도 그대로 붙여 넣으면 된다.
+
+### S1. 한 번 튄 값은 알림 없음 (spike)
+
+**T6** 에 입력:
+
 ```
 set temp-r01-01 spike
 ```
 
-12초 뒤 T7:
+**12초** 기다린 뒤 **T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 python local/show.py alerts
 ```
 
-정상 출력:
-```
--- 알림 0건 (꺼내서 삭제함)
-```
+이렇게 보이면 성공 — **`알림 0건`**:
 
-확인: 35도가 한 번 들어갔지만 연속 3회가 아니라서 알림이 없다. spike는 한 번 보내고 저절로 normal로 돌아간다. → 완료 기준 4번.
+![S1 결과](images/runbook/sc-s1.png)
 
-### S2. sustained: 위험 알림 → 복구 알림
+35도가 **한 번** 들어갔지만 "3번 연속"이 아니라서 알림을 안 보냈다. spike는 한 번 보내고 저절로 정상으로 돌아간다. → **완료 기준 4번**
 
-T6:
+### S2. 계속 높으면 위험 알림, 되돌리면 복구 알림 (sustained)
+
+**T6** 에 입력:
+
 ```
 set temp-r01-01 sustained
 ```
 
-**9초 뒤** T7 (아직 알림 전):
+**9초** 뒤 **T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 python local/show.py state
 ```
-```
-temp-r01-01         34.9C crit  ok       2         0초 전
-```
-→ `수준 crit`, `알림 ok`, `연속 2`: 넘었지만 아직 3회가 안 됐다.
 
-**18초 뒤** T7:
+![S2 9초 뒤](images/runbook/sc-s2a.png)
+
+`temp-r01-01` 줄이 **`crit  ok  2`** = 수준은 위험인데, 아직 2번째라 알림은 안 갔다.
+
+**9초 더** 기다린 뒤 **T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 python local/show.py alerts
 ```
 
-정상 출력 예:
-```
-2026-11-16T01:11:54.338Z  :red_circle: [CRIT] temp-r01-01 34.9C
-    랙 r01 온도 센서(temp-r01-01)가 34.9C로 위험 기준(33C)을 3회 연속 넘었습니다.
--- 알림 1건 (꺼내서 삭제함)
-```
+이렇게 보이면 성공 — **`[CRIT] temp-r01-01`**:
 
-브라우저: 온도 · r01 칸 위에 빨간 테두리, **◆ 위험**, 상단 "센서 6개 중 위험 1개", 오른쪽 이상징후에 "발생 위험".
+![S2 위험 알림](images/runbook/sc-s2b.png)
 
-이제 정상으로 되돌린다. T6:
+브라우저:
+
+![위험 화면](images/runbook/web-crit.png)
+
+이제 정상으로 되돌린다. **T6** 에 입력:
+
 ```
 set temp-r01-01 normal
 ```
 
-7초 뒤 T7:
+**7초** 뒤 **T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 python local/show.py alerts
 python local/show.py anomalies
 ```
 
-정상 출력 예:
-```
-2026-11-16T01:12:04.295Z  :white_check_mark: [RESOLVED] temp-r01-01 23.5C
-    랙 r01 온도 센서(temp-r01-01)가 23.5C로 정상 범위로 돌아왔습니다. (이전 수준: 위험)
--- 알림 1건 (꺼내서 삭제함)
-01:11:54Z  opened    temp-r01-01      ok→crit 값=34.9C  알림=보냄
-01:12:04Z  resolved  temp-r01-01      crit→ok   값=23.5C  알림=보냄
-```
+이렇게 보이면 성공 — **`[RESOLVED]`** 알림, 이상징후에 **`opened`(발생)** 와 **`resolved`(복구)**:
 
-확인: 발생(opened)과 복구(resolved)가 하나씩. → 완료 기준 5번.
+![S2 복구 알림](images/runbook/sc-s2c.png)
 
-### S3. 5분 안에 반복 → 알림 생략
+![복구 후 이상징후 목록](images/runbook/web-resolved.png)
 
-**S2를 끝낸 지 5분이 안 됐을 때** T6:
+→ **완료 기준 5번**
+
+### S3. 5분 안에 또 생기면 알림 생략 (중복 방지)
+
+**S2를 끝내고 5분이 지나기 전에** **T6** 에 입력:
+
 ```
 set temp-r01-01 sustained
 ```
 
-20초 뒤 T7:
+**20초** 뒤 **T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 python local/show.py alerts
 python local/show.py anomalies
 ```
 
-정상 출력 예:
-```
--- 알림 0건 (꺼내서 삭제함)
-...
-01:12:34Z  opened    temp-r01-01      ok→crit 값=34.9C  알림=생략(중복 방지)
-```
+이렇게 보이면 성공 — 알림은 **`0건`**, 이상징후 맨 아래에 **`알림=생략(중복 방지)`**:
 
-확인: 이상징후 기록은 남지만 알림은 다시 보내지 않았다. 브라우저 이상징후에도 "알림 생략 (5분 안 중복)". → 완료 기준 6번.
+![S3 결과](images/runbook/sc-s3.png)
 
-T6 (다음 시나리오를 위해 되돌린다):
+![알림 생략 표시](images/runbook/web-dedup.png)
+
+같은 일이 5분 안에 반복되면 기록은 남기되 알림은 다시 안 보낸다 (알림 폭탄 방지). → **완료 기준 6번**
+
+**T6** 에 입력 (다음을 위해 되돌리기):
+
 ```
 set temp-r01-01 normal
 ```
 
-### S4. drift: 경고 → 위험 (악화)
+### S4. 서서히 오르면 경고 → 위험 (drift)
 
-T6:
+**T6** 에 입력:
+
 ```
 set temp-r02-01 drift
 ```
 
-drift는 5초마다 0.5도씩 오른다. 24도에서 시작하면 **약 1분 뒤 경고**, **약 1분 30초 뒤 위험**이 된다.
-그동안 S5, S6을 먼저 해도 된다 (센서가 달라서 서로 영향이 없다).
+drift는 5초마다 0.5도씩 오른다. **1분쯤 뒤 경고**, **1분 30초쯤 뒤 위험**이 된다.
+기다리는 동안 **S5, S6을 먼저 해도 된다** (다른 센서라 서로 영향이 없다).
 
-**1분 40초쯤 뒤** T7:
+**1분 40초** 뒤 **T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 python local/show.py alerts
 ```
 
-정상 출력 예:
-```
-2026-11-16T01:13:34.334Z  :warning: [WARN] temp-r02-01 31.4C
-    랙 r02 온도 센서(temp-r02-01)가 31.4C로 경고 기준(30C)을 3회 연속 넘었습니다.
-2026-11-16T01:13:54.334Z  :red_circle: [CRIT] temp-r02-01 33.5C
-    랙 r02 온도 센서(temp-r02-01)가 더 나빠져 33.5C로 위험 기준(33C)을 3회 연속 넘었습니다.
--- 알림 2건 (꺼내서 삭제함)
-```
+이렇게 보이면 성공 — **`[WARN]`** 다음에 **`[CRIT]` ... 더 나빠져**:
 
-브라우저: 온도 · r02 칸 그래프가 대각선으로 올라가고, 온도 열에 빨간 위험선(33)이 새로 나타난다.
-확인: 경고(WARN) 다음에 위험(CRIT, "더 나빠져"). → 완료 기준 7번.
+![S4 결과](images/runbook/sc-s4.png)
 
-T6 (계속 오르므로 꼭 되돌린다):
+![drift 화면](images/runbook/web-drift.png)
+
+→ **완료 기준 7번**
+
+**T6** 에 입력 (계속 오르므로 꼭 되돌린다):
+
 ```
 set temp-r02-01 normal
 ```
 
-### S5. invalid: 잘못된 메시지 거르기
+### S5. 잘못된 메시지 거르기 (invalid)
 
-T6:
+**T6** 에 입력:
+
 ```
 set power-r01-01 invalid
 ```
 
-invalid는 6종류를 5초마다 하나씩 돌아가며 보낸다. **35초 뒤** T6:
+invalid는 잘못된 메시지 6종류를 5초마다 하나씩 보낸다. **35초** 뒤 **T6** 에 입력:
+
 ```
 set power-r01-01 normal
 ```
 
-T7:
+**T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 cat out/iot-rule-errors.jsonl
 curl -s localhost:8081/metrics | grep -E '^invalid_messages_total'
 ```
 
-정상 출력 예:
-```
-{"time": "...", "ruleName": "iot_ingest_to_sqs", "topic": "sensors/power-r01-01/telemetry", "error": "JSONParseError: Expecting value: line 1 column 1 (char 0)", "payloadBase64": "dGhpcyBpcyBub3QganNvbg=="}
-invalid_messages_total{reason="required"} 1.0
-invalid_messages_total{reason="const"} 1.0
-invalid_messages_total{reason="type"} 1.0
-invalid_messages_total{reason="maximum"} 1.0
-invalid_messages_total{reason="pattern"} 1.0
-```
+이렇게 보이면 성공 — **`JSONParseError`** 1줄, 이유별 숫자 5줄:
 
-확인:
-- JSON이 아닌 1종은 **브리지(IoT Rule)** 에서 걸려 SQS로 가지 않았다 → 규칙 에러 로그 1줄
-- 나머지 5종(seq 누락 · 단위 불일치 · 값 타입 · 범위 밖 · ts 형식)은 **worker**가 스키마 검증으로 버렸다 → 이유별 1건씩
-- DLQ는 0 그대로 (`python local/sqs_tool.py stats`). 스키마 위반은 재시도해도 같아서 DLQ로 보내지 않는다
+![S5 결과](images/runbook/sc-s5.png)
 
-→ 완료 기준 8번.
+| 어디서 걸렀나 | 무엇 |
+|---|---|
+| 브리지 (`iot-rule-errors.jsonl`) | 아예 JSON 형식이 아닌 것 1종류 |
+| worker (`invalid_messages_total`) | 형식은 맞지만 내용이 틀린 것 5종류 (값 빠짐, 단위 틀림, 숫자가 아님, 불가능한 값, 시각 형식 틀림) |
 
-### S6. duplicate · out_of_order: 중복 · 늦은 메시지
+> 숫자가 2가 될 수도 있다 (타이밍에 따라 한 바퀴 더 돈 경우). 5종류가 모두 1 이상이면 성공이다.
 
-T6 (두 줄):
+→ **완료 기준 8번**
+
+### S6. 중복 · 순서가 뒤바뀐 메시지 (duplicate · out_of_order)
+
+**T6** 에 두 줄을 차례로 입력 (한 줄 입력하고 Enter, 다음 줄 입력하고 Enter):
+
 ```
 set humidity-r01-01 duplicate
+```
+```
 set power-r02-01 out_of_order
 ```
 
-20초 뒤 T6 (두 줄):
+**20초** 뒤 **T6** 에 두 줄:
+
 ```
 set humidity-r01-01 normal
+```
+```
 set power-r02-01 normal
 ```
 
-T7:
+**T7**:
+
 ```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
 curl -s localhost:8081/metrics | grep -E '^sensor_worker_messages_total'
 python local/show.py state
 ```
 
-정상 출력 예:
-```
-sensor_worker_messages_total{result="processed"} 123.0
-sensor_worker_messages_total{result="duplicate"} 4.0
-sensor_worker_messages_total{result="invalid"} 5.0
-sensor_worker_messages_total{result="stale"} 2.0
-```
+이렇게 보이면 성공 — **`duplicate`** 와 **`stale`** 이 0보다 크고, 센서 6줄 모두 `ok`:
 
-확인: `duplicate`(같은 메시지 두 번)와 `stale`(순서가 뒤바뀌어 늦게 온 메시지)이 0보다 크고, 두 센서 모두 state가 정상(`ok`)이다. 상태는 seq가 더 클 때만 바뀌므로 망가지지 않는다. → 완료 기준 9번.
+![S6 결과](images/runbook/sc-s6.png)
 
-### S7. burst: 한꺼번에 많이
+같은 메시지가 두 번 오거나(duplicate) 늦게 도착해도(stale) 한 번만 반영되고, 상태가 망가지지 않는다. → **완료 기준 9번**
 
-T7에서 지금 처리 건수를 본다:
+### S7. 한꺼번에 많이 (burst)
+
+**T7** 에서 지금 처리 건수를 본다:
+
 ```bash
-curl -s localhost:8081/metrics | grep 'result="processed"'
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+curl -s localhost:8081/metrics | grep 'messages_total{result="processed"'
 ```
 
-T6:
+**T6** 에 입력:
+
 ```
 set power-r02-01 burst
 ```
 
-6초 뒤 T6:
+**6초** 뒤 **T6** 에 입력:
+
 ```
 set power-r02-01 normal
 ```
 
-T7에서 다시:
+**T7**:
+
 ```bash
-curl -s localhost:8081/metrics | grep 'result="processed"'
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+curl -s localhost:8081/metrics | grep 'messages_total{result="processed"'
 python local/sqs_tool.py stats
 ```
 
-확인: processed가 **50 넘게** 늘었다 (예: 135 → 195). 큐 대기는 다시 0, DLQ 0. → 완료 기준 10번.
+이렇게 보이면 성공 — 숫자가 **50 넘게** 늘고, 대기 줄은 다시 **0**:
 
-### S8. drop: 센서 하나 끊김
+![S7 결과](images/runbook/sc-s7.png)
 
-T6:
+→ **완료 기준 10번**
+
+### S8. 센서 하나가 끊김 (drop)
+
+**T6** 에 입력:
+
 ```
 drop humidity-r02-01
 ```
 
-**20초 뒤** T7:
+**20초** 뒤 **T7**:
+
 ```bash
-curl -s localhost:8000/api/sensors | python -c "import json,sys; [print(s['sensor_id'], s['connection'], s['seconds_since_seen']) for s in json.load(sys.stdin)['sensors']]"
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+python local/check_sensors.py
 ```
 
-정상 출력 예:
-```
-humidity-r01-01 online 2.1
-humidity-r02-01 stale 20.3
-...
+`humidity-r02-01 stale` 이 보이면 성공 (stale = 지연). 브라우저:
+
+![지연 화면](images/runbook/web-stale.png)
+
+**1분** 더 기다린 뒤 **T7** 에서 같은 상자:
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+python local/check_sensors.py
 ```
 
-브라우저: 습도 · r02 칸에 **◑ 마지막 수신 20초 전**.
+![S8 결과](images/runbook/sc-s8.png)
 
-**1분 뒤** 같은 명령:
-```
-humidity-r02-01 offline 67.9
-```
+`humidity-r02-01 offline` 이 보이면 성공 (offline = 응답 없음). 브라우저:
 
-브라우저: 칸에 빗금, **⊘ 응답 없음**, 그래프 선이 끊김. 상단 "응답 없음 1개".
-확인: 15초 넘으면 stale(지연), 60초 넘으면 offline(응답 없음). → 완료 기준 11번.
+![응답 없음 화면](images/runbook/web-offline.png)
 
-T6:
+센서가 고장 나면 값이 낮아지는 게 아니라 **값이 아예 안 온다.** 그래서 "마지막으로 받은 지 얼마나 됐나"로 판단한다: 15초 넘으면 지연, 60초 넘으면 응답 없음. → **완료 기준 11번**
+
+**T6** 에 입력 (되돌리기):
+
 ```
 resume humidity-r02-01
 ```
 
-### S9. drop all: 수집 경로 장애
+### S9. 센서 전부가 끊김 (수집 경로 장애)
 
-T6:
+**T6** 에 입력:
+
 ```
 drop all
 ```
 
-**1분 5초 뒤** T7:
+**1분 10초** 뒤 **T7**:
+
 ```bash
-curl -s localhost:8000/api/sensors | python -c "import json,sys; print(json.load(sys.stdin)['summary'])"
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+python local/check_sensors.py summary
 ```
 
-정상 출력 예:
-```
-{'total': 6, 'online': 0, 'stale': 0, 'offline': 6, 'alerting': 0, 'pipeline_down': True, ...}
-```
+이렇게 보이면 성공 — **`'offline': 6`**, **`'pipeline_down': True`**:
 
-브라우저: 상단 "⊘ 모든 센서에서 60초 넘게 데이터가 오지 않습니다" + 빗금 띠 **"수집 경로 장애 가능성"** (확인 순서 안내).
-확인: `pipeline_down: True`. 센서 6개가 동시에 고장 날 가능성은 낮으므로 센서가 아니라 수집 경로를 의심하라는 표시다. → 완료 기준 12번.
+![S9 결과](images/runbook/sc-s9.png)
 
-T6 (되돌리기, 두 줄):
+![수집 경로 장애 화면](images/runbook/web-pipeline.png)
+
+센서 6개가 동시에 고장 날 가능성은 낮다. 그래서 화면이 "센서가 아니라 **중간 경로**(시뮬레이터 → Mosquitto → 브리지 → 대기 줄 → worker)를 먼저 확인하라"고 알려 준다. → **완료 기준 12번**
+
+**T6** 에 두 줄을 차례로 입력 (모두 되돌리기):
+
 ```
 resume all
+```
+```
 set all normal
 ```
 
-8초 뒤 브라우저가 다시 "모두 정상"이면 시나리오 확인 끝.
+10초 뒤 브라우저가 다시 "센서 6개 모두 정상입니다"가 되면 시나리오 확인 끝.
 
 ### 화면에서 더 해 볼 것
 
-- 그래프 하나에 마우스를 올리면 **6개 그래프가 같은 시각을 짚고**, 칸마다 그 시각의 값이 뜬다
-- 상단 **5분 · 15분 · 60분**을 누르면 6개 그래프의 기간이 함께 바뀐다
-- 오른쪽 아래 **지금 값 표로 보기**
-- API 문서: http://localhost:8000/api/docs (각 API를 눌러 실행해 볼 수 있다)
-- 브로커에 들어오는 원본 보기 (T7, 끝낼 때 `Ctrl+C`): `mosquitto_sub -h localhost -t 'sensors/+/telemetry' -v`
+- 그래프 하나에 **마우스를 올리면 6개 그래프가 같은 시각을 짚고**, 칸마다 그 시각의 값이 뜬다
+
+  ![같은 시각을 짚는 6개 그래프](images/runbook/web-hover.png)
+
+- 위쪽 **5분 · 15분 · 60분** 을 누르면 6개 그래프의 기간이 함께 바뀐다
+- 오른쪽 아래 **지금 값 표로 보기** 를 누르면 표로 보인다
+- 브라우저 주소창에 `http://localhost:8000/api/docs` 를 넣으면 API 설명서가 열린다 (각 줄을 눌러 `Try it out` → `Execute`로 실행해 볼 수 있다)
+
+  ![API 설명서](images/runbook/api-docs.png)
 
 ---
 
-## 4. 자동 테스트 (코드를 고친 뒤마다)
+## 4. 끄기와 다시 켜기
 
-프로세스를 띄워 두지 않아도 된다. 아무 터미널에서:
+### 4.1 끄는 순서
 
-```bash
-cd ~/iot-cloud/iot-app && source .venv/bin/activate
-python -m pytest -q local/tests
-cd simulator && python -m pytest -q && cd ..
-cd services/sensor-worker && python -m pytest -q && cd ../..
-cd services/dashboard-api && python -m pytest -q && cd ../..
+값이 **들어오는 쪽부터** 끈다.
+
+| 순서 | 탭 | 하는 일 | 걸리는 시간 |
+|---|---|---|---|
+| 1 | T6 시뮬레이터 | `quit` 입력하고 Enter | 바로 |
+| 2 | T2 브리지 | `Ctrl` + `C` | 1~2초 |
+| 3 | T3 worker | `Ctrl` + `C` | **최대 20초** (기다리던 중이면) |
+| 4 | T4 API | `Ctrl` + `C` | 바로 |
+| 5 | T5 web | `Ctrl` + `C` | 바로 |
+| 6 | T1 moto | `Ctrl` + `C` | 바로 |
+
+T6에서 `quit`:
+
+```
+quit
 ```
 
-기대: `8 passed`, `27 passed`, `24 passed`, `11 passed` (합계 70개).
+![시뮬레이터 끄기](images/runbook/stop-t6.png)
+
+각 탭에 `$`가 다시 나오면 꺼진 것이다. 이제 창을 닫아도 된다.
+
+> **T1 moto를 끄면 대기 줄 · 장부 · 알림이 전부 사라진다** (메모리에만 저장하는 연습용이라서). 다시 켤 때 `init_aws.py`로 다시 만든다.
+
+Mosquitto는 켜 둬도 된다. 끄고 싶으면:
+
+```bash
+sudo service mosquitto stop
+```
+
+### 4.2 다시 켜기
+
+[2장](#2-띄우기-할-때마다)을 **2.0부터 그대로** 다시 하면 된다. T2의 `init_aws.py`가 `새로 만듦 6개`를 다시 보여 준다.
+같은 화면이 나오면 → **완료 기준 13번 체크**
+
+### 4.3 moto(T1)만 꺼졌을 때
+
+다른 탭은 **그대로 두고** 두 가지만 한다.
+
+**T1** 에 붙여 넣는다:
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+moto_server -p 5000
+```
+
+**T7** 에 붙여 넣는다:
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+python local/init_aws.py
+sleep 10
+python local/show.py state
+```
+
+![moto 다시 켠 뒤](images/runbook/p2-fix.png)
+
+센서 6줄이 다시 나오면 끝. 브리지 · worker · API는 **다시 켜지 않아도** 저절로 다시 붙는다.
+
+---
+
+## 5. 자동 테스트
+
+코드를 고쳤을 때 망가뜨린 게 없는지 프로그램이 스스로 검사한다. 아무것도 띄워 두지 않아도 된다. 아무 탭에서 상자를 통째로 붙여 넣는다:
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+python -m pytest -q local/tests
+cd ~/iot-cloud/iot-app/simulator && python -m pytest -q
+cd ~/iot-cloud/iot-app/services/sensor-worker && python -m pytest -q
+cd ~/iot-cloud/iot-app/services/dashboard-api && python -m pytest -q
+cd ~/iot-cloud/iot-app
+```
+
+`8 passed`, `27 passed`, `24 passed`, `11 passed`가 나오면 성공 (합계 70개). 그림은 [1.8](#18-자동-테스트로-설치-확인)과 같다.
 
 | 테스트 | 검사하는 것 |
 |---|---|
-| `local/tests` | 브리지(`received_at` 붙이기, JSON 아님 → 에러 로그), 큐 4일 · DLQ 3회, 테이블 6개 · TTL, 임계치 초기값 보존 |
-| `simulator` | 시나리오별 동작, seq, 콘솔 명령, 메시지가 `schema/telemetry.v1.json`을 통과하는지 |
-| `sensor-worker` | 알림 판정(연속 3회, 악화, 복구), 중복 방지 5분, 늦은 · 중복 메시지, SNS 실패 후 재전달, SQS 삭제 |
-| `dashboard-api` | 끊김 판정, 수집 경로 장애, 그래프 시간 범위, UTC 날짜 경계, 오류 응답 |
-
----
-
-## 5. 끄기와 다시 켜기
-
-### 5.1 끄는 순서
-
-들어오는 쪽부터 끈다. 각 터미널에서:
-
-| 순서 | 터미널 | 방법 | 걸리는 시간 |
-|---|---|---|---|
-| 1 | T6 시뮬레이터 | `quit` 입력 (또는 `Ctrl+C`) | 바로. `종료: 총 N건 발행` |
-| 2 | T2 브리지 | `Ctrl+C` | 1~2초. `종료: SQS 전송 N건, 규칙 에러 N건` |
-| 3 | T3 worker | `Ctrl+C` | **최대 20초** (SQS를 기다리던 중이면). `종료` |
-| 4 | T4 API | `Ctrl+C` | 바로 |
-| 5 | T5 web | `Ctrl+C` | 바로 |
-| 6 | T1 moto | `Ctrl+C` | 바로. **큐 · 테이블 · 알림이 전부 사라진다** (메모리 저장) |
-
-Mosquitto는 켜 둬도 된다 (끄려면 `sudo service mosquitto stop`).
-
-### 5.2 다시 켜기
-
-2장을 **2.0부터 그대로** 다시 하면 된다. moto를 껐다 켰으므로 `python local/init_aws.py`는 꼭 다시 실행한다 (`tables 새로 만듦 6개`가 다시 나온다).
-
-### 5.3 moto만 다시 켜야 할 때
-
-moto(T1)만 꺼졌거나 다시 켰을 때는 **브리지 · worker를 다시 시작할 필요가 없다.** 큐 주소가 같아서 저절로 다시 붙는다.
-
-1. T1: `moto_server -p 5000`
-2. T7: `python local/init_aws.py`
-3. 10초 뒤 `python local/show.py state`에 센서 6개가 다시 나오면 끝
-
-moto가 꺼져 있는 동안 T3(worker)에는 `EndpointConnectionError`와 `SQS 수신 실패, 5초 뒤 재시도`가 반복되고, 화면은 "API 연결 실패"가 된다. 위 1~2를 하면 사라진다.
+| `local/tests` | 브리지, 대기 줄 · 장부 만들기 |
+| `simulator` | 시나리오, 메시지 형식이 약속(스키마)과 맞는지 |
+| `sensor-worker` | 알림 판단(3번 연속, 악화, 복구), 중복 방지, 늦은 · 중복 메시지 |
+| `dashboard-api` | 끊김 판정, 그래프 기간, 오류 응답 |
 
 ---
 
 ## 6. 문제 해결
 
-증상으로 찾는다. **어느 터미널에 무엇이 찍혔는지**를 먼저 본다.
+**증상**으로 찾는다. 먼저 **어느 탭에 무엇이 찍혔는지** 본다. 오류는 보통 **맨 마지막 줄**이 핵심이다.
 
 ### P1. MQTT 연결 실패 / Mosquitto가 안 켜짐
 
-증상: T6에 `MQTT 연결됨`이 안 나오고 `15초 안에 localhost:1883에 연결하지 못했습니다`, 또는 T2에 `구독 시작`이 안 나옴.
+**증상:** T6에 `MQTT 연결됨` 대신 `15초 안에 localhost:1883에 연결하지 못했습니다`, 또는 T2에 `구독 시작`이 안 나옴. 1.3 시험에서 `hello`가 안 나옴.
+
+**해결:** 아무 탭에서:
 
 ```bash
-service mosquitto status
 sudo service mosquitto start
-ss -ltn | grep 1883
+service mosquitto status
 ```
 
-확인: 마지막 명령에 `127.0.0.1:1883`(또는 `[::1]:1883`)이 보이면 켜진 것이다. 그다음 T2 · T6을 `Ctrl+C`로 끄고 다시 실행한다.
+`running`이 보이면 T2와 T6을 끄고(`Ctrl` + `C`, T6은 `quit`) 2.2, 2.6의 상자를 다시 붙여 넣는다.
 
-### P2. API 500 / EndpointConnectionError → moto가 꺼짐
+### P2. 화면에 "API 연결 실패" / 응답 500
 
-증상:
-- 브라우저: 빨간 띠 "dashboard-api에 연결할 수 없습니다 … /api/sensors 응답 500"
-- T4: 긴 오류의 **맨 마지막 줄**이 `botocore.exceptions.EndpointConnectionError: Could not connect to the endpoint URL: "http://localhost:5000/"`
+**증상:** 화면을 **새로 열었으면** 빨간 띠, **열어 둔 화면이면** 오른쪽 위에 빨간 글자.
 
-원인: T1(moto)이 꺼져 있다. moto는 꺼지면 데이터도 사라진다.
+![새로 열었을 때](images/runbook/web-moto-down-new.png)
 
-해결: [5.3](#53-moto만-다시-켜야-할-때)대로 moto를 켜고 `init_aws.py`. API · 브리지 · worker는 다시 시작하지 않아도 된다.
+![열어 둔 화면](images/runbook/web-moto-down-open.png)
+
+**원인 찾기:** T4(API) 탭의 **맨 아래 줄**을 본다.
+
+| T4 맨 아래 줄 | 원인 | 해결 |
+|---|---|---|
+| `EndpointConnectionError: Could not connect to the endpoint URL: "http://localhost:5000/"` | **T1 moto가 꺼짐** | [4.3](#43-motot1만-꺼졌을-때) |
+| `ResourceNotFoundException` | 장부가 없음 | [P3](#p3-resourcenotfoundexception--테이블--큐가-없음) |
+| T4 탭에 `$`가 보임 | **T4가 꺼짐** | 2.4 상자를 다시 붙여 넣는다 |
+
+moto가 꺼지면 T3(worker)에도 같은 오류가 계속 찍힌다:
+
+![moto가 꺼졌을 때 worker](images/runbook/p2-worker.png)
+
+> moto가 꺼져 있던 동안 들어온 센서 값은 대기 줄에 못 들어가고 버려진다 (T2에 `SQS 전송 실패`, `out/iot-rule-errors.jsonl`에 기록). 진짜 AWS의 대기 줄은 꺼지지 않으므로 연습 환경에서만 생기는 일이다.
 
 ### P3. ResourceNotFoundException / 테이블 · 큐가 없음
 
-증상: 오류 마지막 줄에 `ResourceNotFoundException`(테이블 없음) 또는 `NonExistentQueue`(큐 없음). 화면은 P2와 같이 "응답 500".
+**증상:** 오류 맨 아래 줄에 `ResourceNotFoundException`(장부 없음) 또는 `NonExistentQueue`(대기 줄 없음).
 
-원인은 둘 중 하나다. **그 터미널에서** 먼저 확인한다:
+**원인 찾기:** 오류가 난 **그 탭**에서 (프로그램이 이미 꺼져 `$`가 보일 때):
 
 ```bash
 echo $AWS_ENDPOINT_URL
@@ -919,160 +1001,231 @@ echo $AWS_ENDPOINT_URL
 
 | 결과 | 원인 | 해결 |
 |---|---|---|
-| 아무것도 안 나옴 | `source local/env.local.sh`를 빠뜨려서 노트북의 **실제 AWS** 자격 증명(`aws configure`)으로 실제 AWS에 접속했다 (거기엔 테이블이 없다) | 그 터미널에서 `Ctrl+C` → 2.0의 세 줄 → 다시 실행 |
-| `http://localhost:5000` | moto를 다시 켰는데 `init_aws.py`를 안 해서 moto 안에 테이블 · 큐가 없다 | T7에서 `python local/init_aws.py`. API는 다시 시작하지 않아도 바로 정상이 된다 |
+| 빈 줄만 나옴 | 그 탭에서 맨 앞 세 줄(`source local/env.local.sh`)을 빠뜨려서 **진짜 AWS**로 갔다 (거기엔 장부가 없다) | 2장의 그 탭 상자를 **처음부터 통째로** 다시 붙여 넣는다 |
+| `http://localhost:5000` | moto를 다시 켰는데 `init_aws.py`를 안 했다 | [4.3](#43-motot1만-꺼졌을-때)의 T7 상자 |
 
-### P4. `ModuleNotFoundError: No module named ...`
+### P4. ModuleNotFoundError
 
-원인: 가상환경이 켜져 있지 않다 (프롬프트에 `(.venv)`가 없음), 또는 1.6의 `pip install`을 안 했다.
+**증상:** `ModuleNotFoundError: No module named '...'`
 
-해결: `source ~/iot-cloud/iot-app/.venv/bin/activate` 후 다시. 그래도 같으면 1.6의 `pip install`을 다시 실행한다.
+**원인:** 줄 맨 앞에 `(.venv)`가 없다 (Python 작업 공간이 안 켜짐), 또는 1.6 설치를 안 했다.
 
-### P5. `AWS_ENDPOINT_URL이 비어 있습니다`
+**해결:** 그 탭에서 `Ctrl` + `C` 후 2장의 그 탭 상자를 처음부터 다시 붙여 넣는다. 그래도 같으면 [1.6](#16-python-작업-공간가상환경-만들고-부품-설치)의 두 번째 상자(설치)를 다시 한다.
 
-`init_aws.py`, `sqs_tool.py`, `show.py`, `rule_bridge.py`가 실제 AWS를 건드리지 않으려고 멈춘 것이다. 그 터미널에서 `source local/env.local.sh` 후 다시.
+### P5. AWS_ENDPOINT_URL이 비어 있습니다
+
+**증상:** `init_aws.py`, `rule_bridge.py`, `show.py`, `sqs_tool.py`가 이 말을 하고 멈춤.
+
+**원인:** 진짜 AWS를 건드리지 않으려고 스스로 멈춘 것이다. 그 탭에서 맨 앞 세 줄을 빠뜨렸다.
+
+**해결:** 그 탭에 붙여 넣고 원래 명령을 다시 한다:
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+```
 
 ### P6. Address already in use (포트 사용 중)
 
-증상: `[Errno 98] Address already in use`, 또는 Vite가 `Port 5173 is in use, trying another one...` 후 5174로 뜸.
+**증상:** `[Errno 98] Address already in use`, 또는 T5가 `Port 5173 is in use, trying another one...` 후 5174로 뜸.
 
-원인: 전에 띄운 프로세스가 다른 터미널(또는 닫은 창)에 남아 있다.
+**원인:** 전에 띄운 프로그램이 다른 탭(또는 닫은 창)에 남아 있다.
 
-```bash
-ss -ltnp | grep -E ':(5000|8000|8081|5173) '
-```
-
-출력의 `pid=12345`를 확인하고:
+**해결:** 이 시스템이 쓰는 통로를 차지한 프로그램을 모두 끈다:
 
 ```bash
-kill <pid>
+fuser -k 5000/tcp 8000/tcp 8081/tcp 5173/tcp ; echo 정리 끝
 ```
 
-그래도 남으면 `kill -9 <pid>`. Vite가 5174로 떴다면 `Ctrl+C`로 끄고 5173을 비운 뒤 다시 띄운다 (API 프록시 설정은 포트와 무관하지만 문서 주소와 맞추기 위해).
+`정리 끝`이 나오면 2장을 2.0부터 다시 한다. (`fuser: command not found`가 나오면 `sudo apt install -y psmisc` 후 다시)
 
-### P7. 화면이 "센서 상태를 불러오는 중입니다"에서 안 바뀜 / 그래프가 비어 있음
+### P7. 화면이 "불러오는 중"에서 안 바뀜 / 그래프가 비어 있음
 
-순서대로 확인:
+아래를 **T7** 에 붙여 넣고 위에서부터 본다:
 
-1. T4(API)가 떠 있나: `curl -s localhost:8000/healthz` → `{"status":"ok"}`
-2. 센서가 들어왔나: `python local/show.py state` → 6줄
-3. 비어 있으면 T6(시뮬레이터)이 떠 있는지, T2 · T3 로그에 오류가 없는지
-4. 브라우저 새로고침 (`Ctrl+F5`)
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+curl -s localhost:8000/healthz; echo
+python local/show.py state
+```
 
-막 시작했으면 그래프가 칸 오른쪽에만 조금 그려지는 게 정상이다. 데이터가 쌓이면 왼쪽으로 채워진다.
+| 결과 | 원인 | 해결 |
+|---|---|---|
+| 첫 줄이 `{"status":"ok"}`가 아님 | T4(API)가 꺼짐 | 2.4 |
+| 센서 줄이 없음 | 센서 값이 안 들어옴 | T6이 켜져 있는지, T2 · T3에 오류가 없는지 본다 |
+| 둘 다 정상 | 화면이 옛 상태 | 브라우저에서 `Ctrl` + `F5` |
+
+막 켰을 때 그래프가 칸 **오른쪽에만** 조금 그려지는 건 정상이다. 시간이 지나면 왼쪽으로 채워진다.
 
 ### P8. 알림이 안 옴
 
-- **연속 3회**가 필요하다. 5초 주기면 15초 넘게 기다렸는지 확인
-- 같은 센서 · 같은 수준은 **5분 동안 다시 안 보낸다** (S3). `python local/show.py anomalies`에 `알림=생략(중복 방지)`가 있으면 정상 동작
-- `show.py alerts`는 꺼내면서 지운다. 한 번 본 알림은 다시 안 나온다
-- 빨리 보고 싶으면 시뮬레이터를 1초 주기로: T6에서 `quit` → `python -m sim --publisher mqtt --interval 1`
+- **3번 연속**이 필요하다. 5초 주기라 15초 넘게 기다렸나?
+- 같은 센서 · 같은 수준은 **5분 동안 다시 안 보낸다** (S3). `python local/show.py anomalies`에 `알림=생략(중복 방지)`이 있으면 정상 동작이다.
+- `show.py alerts`는 **꺼내면서 지운다.** 한 번 본 알림은 다시 안 나온다.
+- 빨리 보고 싶으면 센서를 1초마다 보내게 한다: T6에서 `quit` 입력 후 아래를 붙여 넣는다.
 
-### P9. worker 로그에 오류가 계속 찍힘
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+cd simulator
+python -m sim --publisher mqtt --interval 1
+```
 
-- `EndpointConnectionError` → P2 (moto 꺼짐)
-- `시작 실패: ... (AWS.SimpleQueueService.NonExistentQueue) ...` 를 찍고 worker가 **바로 꺼짐** → 큐가 없을 때 worker를 띄웠다 (`init_aws.py`보다 먼저 띄웠거나, moto를 다시 켜고 init을 안 함). T7에서 `python local/init_aws.py` 후 T3에서 `python -m app.main`을 다시 실행
-- 실행 중에 `ResourceNotFoundException` → moto를 다시 켜고 `init_aws.py`를 안 했다. T7에서 `python local/init_aws.py` (worker는 그대로 둬도 된다)
-- `처리 실패 → 지우지 않음` 이 반복 → 메시지가 3번 실패하면 DLQ로 간다. `python local/sqs_tool.py stats`로 DLQ 확인 후 오류 내용을 본다
+### P9. worker가 "시작 실패"를 찍고 꺼짐 / 오류가 계속 찍힘
 
-### P10. `no tests ran`
+| T3에 보이는 것 | 원인 | 해결 |
+|---|---|---|
+| `시작 실패: ... NonExistentQueue ...` 후 바로 `$` | 대기 줄이 없을 때 worker를 켰다 (`init_aws.py`보다 먼저, 또는 moto를 다시 켜고 init 안 함) | T7에서 4.3의 T7 상자 → T3에서 2.3 상자 다시 |
+| `EndpointConnectionError` 반복 | moto 꺼짐 | [4.3](#43-motot1만-꺼졌을-때) |
+| `ResourceNotFoundException` 반복 | 장부 없음 | 4.3의 T7 상자 (worker는 그대로) |
+| `처리 실패 → 지우지 않음` 반복 | 3번 실패하면 DLQ로 간다 | T7에서 `python local/sqs_tool.py stats`로 DLQ 확인, T3 오류 맨 아래 줄을 본다 |
 
-테스트 파일이 없는 것이다. 보통 `git pull` 전이다. `cd ~/iot-cloud/iot-app && git pull` 후 다시. 그리고 각 테스트는 **적힌 폴더 안에서** 실행해야 한다 (1.8).
+### P10. no tests ran
+
+테스트 파일이 없다는 뜻이다. 보통 레포를 최신으로 안 받았다:
+
+```bash
+cd ~/iot-cloud/iot-app
+git pull
+```
+
+그리고 1.8 상자를 **통째로** 다시 붙여 넣는다 (테스트마다 들어가야 하는 폴더가 다르다).
 
 ### P11. git pull이 안 됨
 
-`Your local changes ... would be overwritten`: 내가 고친 파일이 있다.
+**증상:** `Your local changes ... would be overwritten`
+
+**원인:** 내가 고친 파일이 있다. 고친 내용을 잠시 치워 두고 받는다:
 
 ```bash
-git status
+cd ~/iot-cloud/iot-app
 git stash
 git pull
 ```
 
-`git stash`는 내 변경을 잠시 치워 둔다. 다시 꺼내려면 `git stash pop`.
+치운 내용을 다시 꺼내려면 `git stash pop`.
 
-### P12. `npm: command not found` / Vite가 Node 버전 오류
+### P12. npm: command not found / node 버전 오류
 
-1.4를 다시 한다. 새 터미널에서 `node --version`이 v22가 아니면 `nvm use 22`.
+Ubuntu 창을 닫았다 다시 연 뒤:
 
-### P13. 시뮬레이터에 명령을 쳐도 반응이 없음
+```bash
+nvm install 22
+nvm use 22
+node --version
+```
 
-명령은 **T6(시뮬레이터 터미널)** 에 입력한다. 출력이 흘러도 그냥 입력하고 Enter. 오타면 `알 수 없는 명령` / `알 수 없는 시나리오`가 나온다. `help`로 목록 확인.
+`v22`가 나오면 2.5 상자를 다시 붙여 넣는다. `nvm: command not found`면 1.4를 다시 한다.
+
+### P13. 시뮬레이터에 명령을 넣어도 반응이 없음
+
+- 명령은 **T6** 에 넣는다 (T7 아님).
+- 글자가 지나가는 중이어도 그냥 입력하고 Enter.
+- 오타면 `알 수 없는 명령` / `알 수 없는 시나리오`가 나온다. `help`를 입력하면 목록이 나온다.
+- T6에 `$`가 보이면 시뮬레이터가 꺼진 것이다. 2.6 상자를 다시 붙여 넣는다.
 
 ---
 
-## 7. 부록
+## 7. 용어 풀이
 
-### 7.1 터미널 한눈에
-
-| 터미널 | 폴더 | 명령 | 정상 표시 |
-|---|---|---|---|
-| (모두) | `~/iot-cloud/iot-app` | `source .venv/bin/activate` → `source local/env.local.sh` | `(.venv)` |
-| T1 | 레포 루트 | `moto_server -p 5000` | `Running on http://127.0.0.1:5000` |
-| T2 | 레포 루트 | `python local/init_aws.py` → `python local/rule_bridge.py` | `구독 시작` |
-| T3 | `services/sensor-worker` | `python -m app.main` | `시작: 큐 ...` |
-| T4 | `services/dashboard-api` | `uvicorn app.main:app --port 8000` | `Uvicorn running on ...:8000` |
-| T5 | `services/web` | `npm run dev` | `Local: http://localhost:5173/` |
-| T6 | `simulator` | `python -m sim --publisher mqtt` | `시작: 센서 6개, 주기 5.0초` |
-| T7 | 레포 루트 | 확인 명령 | |
-
-### 7.2 확인 명령 모음 (T7)
-
-| 명령 | 보는 것 |
+| 용어 | 쉬운 말 |
 |---|---|
-| `python local/sqs_tool.py stats` | 큐 · DLQ 대기 건수 |
-| `python local/show.py state` | 센서별 현재 값 · 수준 · 알림 · 연속 · 마지막 수신 |
+| 터미널 | 글자로 컴퓨터에 명령하는 검은 창 |
+| 명령 | 터미널에 붙여 넣는 한 줄. Enter를 누르면 실행된다 |
+| `~` | 내 홈 폴더 (`/home/내이름`) |
+| `cd` | 폴더 이동 (`cd ~/iot-cloud/iot-app` = 프로젝트 폴더로 가기) |
+| 레포 (repository) | 프로젝트 파일 묶음. GitHub에 올라가 있다 |
+| 가상환경 (`.venv`) | 이 프로젝트 전용 Python 작업 공간. 켜지면 줄 앞에 `(.venv)` |
+| 패키지 | 프로그램이 쓰는 부품. `pip`(Python), `npm`(화면)으로 설치 |
+| 포트 | 프로그램끼리 통하는 통로 번호 (5000, 8000 등) |
+| localhost | "이 컴퓨터 자신" |
+| 센서 · 시뮬레이터 | 온도 등을 재는 장치 · 그걸 흉내 내는 프로그램 |
+| MQTT · Mosquitto | 센서가 값을 보내는 방식 · 그 값을 받는 창구 프로그램 (AWS의 IoT Core 역할) |
+| 브리지 (IoT Rule) | 받은 값에 받은 시각을 붙여 대기 줄로 넘기는 프로그램 |
+| 큐 (SQS) | 처리할 값이 기다리는 대기 줄. DLQ는 3번 실패한 값을 따로 모아 두는 줄 |
+| worker | 대기 줄에서 값을 꺼내 확인 · 기록 · 알림하는 프로그램 |
+| 테이블 (DynamoDB) | 기록 장부 |
+| 알림 (SNS) | 위험 · 복구를 알리는 통로. 실제로는 Slack · 이메일 |
+| API | 화면이 데이터를 달라고 부르는 창구 |
+| moto | 가짜 AWS. 위 대기 줄 · 장부 · 알림을 내 컴퓨터에서 흉내 냄 |
+| 시나리오 | 센서가 어떤 식으로 값을 보낼지 정한 연습 상황 (normal, spike, ...) |
+| 임계치 | 경고 · 위험을 가르는 기준 값 (온도 30도, 33도 등) |
+| 로그 | 프로그램이 터미널에 찍는 기록 |
+| 환경 변수 | 프로그램에게 주는 설정 값. `source local/env.local.sh`가 한꺼번에 넣어 준다 |
+
+---
+
+## 8. 한눈에 보기 (부록)
+
+### 8.1 탭별 명령
+
+| 탭 | 맨 앞 세 줄 다음에 오는 명령 | 성공 표시 |
+|---|---|---|
+| T1 | `moto_server -p 5000` | `Running on http://127.0.0.1:5000` |
+| T2 | `python local/init_aws.py` → `python local/rule_bridge.py` | `구독 시작` |
+| T3 | `cd services/sensor-worker` → `python -m app.main` | `시작: 큐 ...` |
+| T4 | `cd services/dashboard-api` → `uvicorn app.main:app --port 8000` | `Uvicorn running on ...:8000` |
+| T5 | (세 줄 대신) `cd ~/iot-cloud/iot-app/services/web` → `npm run dev` | `Local: http://localhost:5173/` |
+| T6 | `cd simulator` → `python -m sim --publisher mqtt` | `시작: 센서 6개, 주기 5.0초` |
+| T7 | 확인 명령 | |
+
+맨 앞 세 줄 (T5 제외):
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+```
+
+### 8.2 확인 명령 (T7, 맨 앞 세 줄 다음에)
+
+| 명령 | 보여 주는 것 |
+|---|---|
+| `python local/show.py state` | 센서별 지금 값 · 수준 · 알림 · 연속 횟수 · 마지막 수신 |
 | `python local/show.py alerts` | 보낸 알림 (꺼내면서 지움) |
-| `python local/show.py anomalies` | 오늘(UTC) 이상징후 |
-| `python local/show.py thresholds` | 임계치 |
-| `cat out/iot-rule-errors.jsonl` | IoT Rule(브리지)에서 걸러진 메시지 |
-| `curl -s localhost:8081/metrics \| grep -E '^(sensor_worker\|invalid)'` | worker 처리 건수 · 실패 · 알림 |
-| `curl -s localhost:8000/api/sensors` | 대시보드가 받는 데이터 (끊김 판정 포함) |
-| `python local/sqs_tool.py drain -n 5` | 큐 메시지 꺼내 보기. **worker를 끈 상태에서만** (켜 두면 나눠 가져감) |
+| `python local/show.py anomalies` | 오늘 이상징후 (UTC 날짜 기준) |
+| `python local/show.py thresholds` | 알림 기준 |
+| `python local/check_sensors.py` | 센서별 연결 상태 (online · stale · offline) |
+| `python local/check_sensors.py summary` | 요약 (전체 끊김이면 `pipeline_down: True`) |
+| `python local/sqs_tool.py stats` | 대기 줄 · DLQ 건수 |
+| `cat out/iot-rule-errors.jsonl` | 브리지에서 걸러진 메시지 |
+| `curl -s localhost:8081/metrics \| grep _total` | worker가 센 숫자들 |
 
-### 7.3 시뮬레이터 명령
+### 8.3 시뮬레이터 명령 (T6)
 
-| 명령 | 뜻 |
+| 입력 | 뜻 |
 |---|---|
-| `set <센서ID\|all> <시나리오>` | 시나리오 전환 |
-| `drop <센서ID\|all>` / `resume <센서ID\|all>` | 발행 중지 / 재개 |
-| `list` / `scenarios` / `help` / `quit` | 상태 / 시나리오 목록 / 도움말 / 종료 |
+| `set 센서이름 시나리오` | 그 센서를 그 시나리오로 (센서이름 자리에 `all`이면 전부) |
+| `drop 센서이름` / `resume 센서이름` | 그 센서 끊기 / 다시 보내기 (`all` 가능) |
+| `list` | 센서별 지금 시나리오 |
+| `scenarios` | 시나리오 목록 |
+| `help` | 도움말 |
+| `quit` | 끄기 |
 
 | 시나리오 | 동작 |
 |---|---|
 | `normal` | 정상 범위 |
-| `spike` | 1회만 임계 초과, 저절로 normal |
-| `sustained` | 계속 초과 (온도 35, 습도 80, 전력 7.5) |
-| `drift` | 5초마다 상승 (온도 +0.5) |
-| `invalid` | 스키마 위반 6종을 돌아가며 |
-| `duplicate` | 같은 메시지 2번 |
-| `out_of_order` | 2건씩 순서 뒤집기 |
-| `burst` | 주기당 50건 |
+| `spike` | 한 번만 높게, 저절로 normal |
+| `sustained` | 계속 높게 (온도 35, 습도 80, 전력 7.5) |
+| `drift` | 5초마다 조금씩 오름 |
+| `invalid` | 잘못된 메시지 6종류를 돌아가며 |
+| `duplicate` | 같은 메시지 두 번씩 |
+| `out_of_order` | 두 개씩 순서 뒤집기 |
+| `burst` | 5초마다 50개씩 |
 
-실행 옵션: `--interval 1` (1초 주기), `--set temp-r01-01=drift` (시작 시나리오), `--publisher stdout` (브로커 없이 화면에 출력만)
+### 8.4 주소
 
-### 7.4 환경 변수 (`local/env.local.sh`)
-
-| 변수 | 값 | 쓰는 곳 |
-|---|---|---|
-| `AWS_ENDPOINT_URL` | `http://localhost:5000` | 모든 AWS 호출을 moto로 (실제 AWS에서는 비움) |
-| `AWS_DEFAULT_REGION` | `ap-northeast-2` | |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | `test` / `test` | moto용 가짜 값 |
-| `MQTT_HOST` · `SIM_MQTT_HOST` / `MQTT_PORT` · `SIM_MQTT_PORT` | `localhost` / `1883` | 브리지 · 시뮬레이터 → Mosquitto |
-| `INGEST_QUEUE_NAME` / `INGEST_DLQ_NAME` | `iot-ingest-queue` / `iot-ingest-dlq` | |
-| `ALERT_TOPIC_NAME` / `ALERT_TOPIC_ARN` | `iot-alert-topic` / `arn:aws:sns:ap-northeast-2:123456789012:iot-alert-topic` | worker 알림 |
-| `TABLE_PREFIX` | `iot_` | DynamoDB 테이블 이름 앞 |
-| `WORKER_HTTP_PORT` | `8081` | worker `/healthz`, `/metrics` |
-
-### 7.5 파일 지도
-
-| 경로 | 내용 |
+| 주소 | 무엇 |
 |---|---|
-| `schema/telemetry.v1.json` | 메시지 형식 (시뮬레이터와 worker의 약속) |
-| `simulator/` | 가상 센서 · 시나리오 |
-| `local/` | step1 전용: `init_aws.py`(생성), `rule_bridge.py`(IoT Rule 대신), `sqs_tool.py` · `show.py`(확인), `env.local.sh` |
-| `services/sensor-worker/` | 검증 · 저장 · 임계치 감지 · 알림. 임계치 초기값 `thresholds.json` |
-| `services/dashboard-api/` | 대시보드용 읽기 API |
-| `services/web/` | 대시보드 화면 |
-| `out/` | 실행 중 생기는 파일 (규칙 에러 로그). Git에 안 올라감 |
-| `docs/step1-report.md` | step1 결과 보고서 (설계 이유, 검증 결과, 문제와 해결) |
+| http://localhost:5173 | 대시보드 화면 |
+| http://localhost:8000/api/docs | API 설명서 |
+| http://localhost:8081/metrics | worker 숫자 |
+
+### 8.5 더 알고 싶으면
+
+- 왜 이렇게 만들었는지, 검증 결과: [step1-report.md](step1-report.md)
+- 각 프로그램 설명: `simulator/README.md`, `local/README.md`, `services/*/README.md`
