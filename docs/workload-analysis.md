@@ -6,7 +6,7 @@
 |---|---|
 | 대상 | `iot-app` 레포 main, step1 (WSL 2 Ubuntu에서 직접 실행) |
 | 확인 방법 | 레포의 코드 · 설정 파일 · requirements · package.json을 읽고, step1을 실제로 띄워 포트와 저장 위치를 확인했다 |
-| 함께 볼 문서 | [기능명세서](functional-spec.md) (기능), [테스트 시나리오](test-scenarios.md) (확인 기준), [step1 안내서](step1-runbook.md) (실행 방법) |
+| 함께 볼 문서 | [기능명세서](functional-spec.md) (기능), [테스트 시나리오](test-scenarios.md) (확인 기준), [step1 안내서](step1-runbook.md) (실행 방법), [step2.x 보고서](step2x-report.md) (컨테이너 실행 사용자) |
 
 ---
 
@@ -109,7 +109,7 @@
 ### 4.2 꼭 알아야 할 것
 
 - **step1의 모든 데이터는 moto 서버 메모리에만 있다.** moto를 끄면 대기 줄 · 장부 · 알림이 전부 사라지고, `init_aws.py`를 다시 해야 한다.
-- 앱 프로그램(worker · API · web)은 디스크에 아무것도 쓰지 않는다 → 컨테이너로 옮길 때 **볼륨이 필요 없다**.
+- 앱 프로그램(worker · API · web)은 디스크에 아무것도 쓰지 않는다 → 컨테이너로 옮길 때 **볼륨이 필요 없다**. (예외: Vite 미리보기 서버(step2 · 2.1의 web)는 시작할 때 설정 변환 임시 파일을 `node_modules/.vite-temp`에 쓴다. step2.1에서 비루트로 바꾸며 발견)
 - 원본 측정값을 오래 보관하지 않는다 (1시간). 설계 결정 ([기능명세서 9.3](functional-spec.md#93-알려진-한계)).
 
 ---
@@ -179,6 +179,7 @@
 | 상태 확인 주소 | worker `/healthz`(90초 안에 대기 줄 확인 못 하면 503), API `/healthz` | Kubernetes liveness · readiness 검사에 그대로 사용 |
 | 안전한 종료 | worker는 종료 신호(SIGTERM)를 받으면 받은 묶음까지 처리하고 멈춘다 (최대 20초 대기) | Pod 종료 유예 시간 30초 이상 |
 | 포트 | worker 8081(로컬) / 8080(기본), API 8000, web 80(step2) → 8080(step2.1부터, 비루트) | 컨테이너 포트 · 서비스 정의 |
+| 실행 사용자 | step2.1부터 root 아님: Python 이미지 UID 10001, web UID 1000. 쓰는 곳은 브리지 `/app/out`, web `node_modules/.vite-temp`뿐 | Kubernetes `runAsNonRoot: true` 통과, 나중에 읽기 전용 루트 파일시스템을 켜면 이 폴더만 `emptyDir` |
 | 확장 기준 | 대기 줄에 쌓인 수 | worker 자동 확장(KEDA, 예정) |
 | 순서 의존 | 큐 · 테이블이 먼저 있어야 함 | 초기화를 배포 전에 (AWS에서는 미리 만들어 둠) |
 | web 빌드 | Node로 빌드한 정적 파일만 필요 | step2는 node 이미지 하나에 빌드 도구까지 남김 → step2.3에서 node로 빌드 · nginx만 남김 |

@@ -2,7 +2,7 @@
 
 대시보드 화면 (React + Vite). dashboard-api(`/api`)만 부른다.
 운영(step4)에서는 빌드 결과(`dist/`)를 nginx가 정적 파일로 서빙하고, ALB가 `/api`는 dashboard-api로, 나머지는 web으로 나눈다.
-컨테이너: step2는 node 이미지 하나에서 빌드하고 `vite preview`로 서빙(80번, `/api`는 `API_URL`로 프록시). step2.3에서 node로 빌드 → nginx(`nginx.conf`)로 서빙하는 멀티 스테이지로 바꾼다 ([단계별 계획](../../docs/roadmap.md)).
+컨테이너: step2는 node 이미지 하나에서 빌드하고 `vite preview`로 서빙(80번, `/api`는 `API_URL`로 프록시). step2.1부터 node 사용자(UID 1000)로 8080번에서 서빙한다 (`vite preview`가 시작할 때 쓰는 `node_modules/.vite-temp`만 node 소유). step2.3에서 node로 빌드 → nginx(`nginx.conf`)로 서빙하는 멀티 스테이지로 바꾼다 ([단계별 계획](../../docs/roadmap.md)).
 
 ## 화면: 한 화면에 전부 (클릭 없이)
 

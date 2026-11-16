@@ -182,7 +182,8 @@
 |---|---|---|
 | step1 (로컬) | 시뮬레이터 탭에서 `cd simulator` 후 `python -m sim.verify` | [step1 안내서 3.10](step1-runbook.md#310-자동-검증-시나리오-16개를-한-번에) |
 | step2 (Docker) | `docker run --rm --network iot-net --env-file docker/env.docker iot-simulator:step2 python -m sim.verify` | [step2 안내서 4.10](step2-runbook.md#410-자동-검증-시나리오-16개를-한-번에) |
-| step2.1 ~ 2.4 (예정) | step2와 같은 명령. step2.4부터는 `docker compose run --rm simulator python -m sim.verify` | [단계별 계획](roadmap.md) |
+| step2.1 | `docker run --rm --name verify --network iot-net --env-file docker/env.docker iot-simulator:step2.1 python -m sim.verify` (2026-11-16 **16/16**) | [step2.x 안내서 1.10](step2x-runbook.md#110-자동-검증-시나리오-16개) |
+| step2.2 ~ 2.4 (예정) | 태그만 바꾼 같은 명령. step2.4부터는 `docker compose run --rm simulator python -m sim.verify` | [단계별 계획](roadmap.md) |
 | step3 · step4 (예정) | 같은 명령. `SIM_MQTT_HOST`(IoT Core 엔드포인트) · 인증서 3개 · `DASHBOARD_API_URL`(로드밸런서 주소)만 바꾼다 | 해당 단계 안내서에서 |
 
 실제 AWS에서 확인할 때 덧붙일 것 (예정): TC-07 · TC-08 · TC-10 · TC-11의 알림이 **이메일과 Slack에 실제로 도착**하는지 눈으로 본다.

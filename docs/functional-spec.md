@@ -2,10 +2,10 @@
 
 | 항목 | 내용 |
 |---|---|
-| 대상 | `iot-app` 레포 main (2026-11-16 기준, 커밋 `807990c` 이후) |
-| 구현 단계 | step1(로컬 직접 실행) · step2(Docker 컨테이너) 완료. step2.1 ~ 2.4 · step3 · step4는 **예정** ([단계별 계획](roadmap.md)) |
+| 대상 | `iot-app` 레포 main (2026-11-16 기준, step2.1 커밋 `93506dc`까지) |
+| 구현 단계 | step1(로컬 직접 실행) · step2(Docker 컨테이너) · step2.1(비루트 실행) 완료. step2.2 ~ 2.4 · step3 · step4는 **예정** ([단계별 계획](roadmap.md)) |
 | 근거 | 이 문서의 숫자와 규칙은 모두 레포의 코드 · 설정 파일에서 확인한 값이다. 각 기능 끝의 "근거 파일"에 위치를 적었다 |
-| 함께 볼 문서 | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [step1 보고서](step1-report.md), [step1 안내서](step1-runbook.md), [step2 안내서](step2-runbook.md) |
+| 함께 볼 문서 | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [step1 보고서](step1-report.md), [step1 안내서](step1-runbook.md), [step2 안내서](step2-runbook.md), [step2.x 안내서](step2x-runbook.md) · [보고서](step2x-report.md) |
 
 ---
 
@@ -90,12 +90,12 @@
 | 역할 | step1 (로컬 직접) | step2 (Docker) | step3 · step4 (예정) |
 |---|---|---|---|
 | 수신 창구 (IoT Core) | Mosquitto 설치본 (1883) | `eclipse-mosquitto:2.0.20` 컨테이너 | AWS IoT Core (MQTT over TLS, X.509 인증서) |
-| 규칙 (IoT Rule) | `local/rule_bridge.py` | 같은 코드, `iot-local:step2` 컨테이너 | IoT Rule `iot_ingest_to_sqs` |
+| 규칙 (IoT Rule) | `local/rule_bridge.py` | 같은 코드, `iot-local:step2` 컨테이너 (step2.1부터 `:step2.1`) | IoT Rule `iot_ingest_to_sqs` |
 | 대기 줄 (SQS) | moto 서버 | ElasticMQ 컨테이너 | AWS SQS |
 | 장부 (DynamoDB) | moto 서버 | DynamoDB Local 컨테이너 | AWS DynamoDB |
 | 알림 (SNS) | moto 서버 → 로컬 알림함 큐 | moto 컨테이너 → 로컬 알림함 큐 | SNS → 이메일, SNS → Amazon Q Developer → Slack |
-| worker · api | Python 직접 실행 | 이미지 `iot-sensor-worker:step2` · `iot-dashboard-api:step2` | Kubernetes Pod (step3: EC2, step4: EKS) |
-| web | Vite 개발 서버 (5173) | Vite 미리보기 서버 컨테이너 (호스트 8080 → 컨테이너 80, step2.1에서 컨테이너도 8080, step2.3에서 nginx) | nginx Pod + 로드밸런서 |
+| worker · api | Python 직접 실행 | 이미지 `iot-sensor-worker` · `iot-dashboard-api` (태그 `:step2` → `:step2.1`) | Kubernetes Pod (step3: EC2, step4: EKS) |
+| web | Vite 개발 서버 (5173) | Vite 미리보기 서버 컨테이너 (호스트 8080 → 컨테이너 80, step2.1부터 컨테이너도 8080 · node 사용자, step2.3에서 nginx) | nginx Pod + 로드밸런서 |
 
 근거 파일: `local/env.local.sh`, `docker/env.docker`, `docker/up.sh`
 
@@ -830,8 +830,9 @@ API 설명서 화면 (`/api/docs`):
 | 인증서 보관 | 레포에 넣지 않음 (`.gitignore`: `*.pem`, `*.key`, `*.crt`, `certs/`) | 구현 |
 | 실제 AWS 보호 | 로컬 도구(초기화 · 규칙 · 확인)는 로컬 주소가 비어 있으면 실행 거부 | 구현 (`test_init_refuses_without_local_endpoint`) |
 | 화면 API | 읽기 전용(GET만). 로컬 개발용 CORS는 환경 변수로만 허용 | 구현 |
-| 컨테이너 이미지 | 태그 `latest` 금지 (`:step2`) | 구현 |
-| 최소 권한 (IAM 사용자 키 · 정책), 화면 접근을 내 IP로 제한, 비루트 컨테이너 | **예정** (step3 · step4) | - |
+| 컨테이너 이미지 | 태그 `latest` 금지 (`:step2`, `:step2.1`) | 구현 |
+| 비루트 컨테이너 | 우리 이미지 5개 모두 root가 아닌 사용자로 실행 (Python UID 10001, web UID 1000, `USER`는 숫자). 앱 파일은 root 소유 · 읽기 전용, 쓰기는 `/app/out`(브리지 · 시뮬레이터)과 web `node_modules/.vite-temp`만 | 구현 (step2.1, `bash docker/check-users.sh`, [보고서 1장](step2x-report.md#1-step21-root가-아닌-사용자로-실행)) |
+| 최소 권한 (IAM 사용자 키 · 정책), 화면 접근을 내 IP로 제한, Kubernetes `runAsNonRoot` | **예정** (step3 · step4) | - |
 | 사용자 로그인 | 범위 밖 | - |
 
 ### 7.4 운영
@@ -842,12 +843,12 @@ API 설명서 화면 (`/api/docs`):
 | 처리 숫자 | `/metrics` (F-10) | 구현 |
 | 로그 | 표준 출력, 이상징후 · 위반 · 실패 기록 | 구현 |
 | 안전한 종료 | 종료 신호 → 받은 묶음까지 처리하고 멈춤 | 구현 |
-| 컨테이너 실행 | 이미지 5개, `docker/up.sh` · `down.sh` | 구현 (step2) |
+| 컨테이너 실행 | 이미지 5개, `docker/up.sh` · `down.sh`, 실행 사용자 확인 `docker/check-users.sh` | 구현 (step2 · step2.1) |
 | 수집 · 대시보드(Prometheus · Grafana), 로그 수집 | **예정** | - |
 
 ### 7.5 예정 비기능 요구사항
 
-step2.1: root가 아닌 사용자로 실행. step2.2: 빌드 속도(명령 순서, 빌드 캐시). step2.3: 이미지 크기(멀티 스테이지, 베이스 이미지, 빌드 컨텍스트 제외; 지금 step2 이미지는 공식 기본판 바탕이라 각 1.6 ~ 1.8GB). step2.4: Compose로 APP · DB 함께 실행. 자세히는 [단계별 계획](roadmap.md).
+step2.1(비루트 실행)은 완료. step2.2: 빌드 속도(명령 순서, 빌드 캐시). step2.3: 이미지 크기(멀티 스테이지, 베이스 이미지, 빌드 컨텍스트 제외; 지금 step2 이미지는 공식 기본판 바탕이라 각 1.6 ~ 1.8GB). step2.4: Compose로 APP · DB 함께 실행. 자세히는 [단계별 계획](roadmap.md).
 step3: EC2 위 Kubernetes, 실제 AWS 서비스, IAM 사용자 키를 Kubernetes Secret으로.
 step4: EKS Auto Mode, 2개 가용 영역, KEDA 자동 확장, ALB, Grafana.
 
