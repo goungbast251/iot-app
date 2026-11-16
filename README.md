@@ -12,6 +12,7 @@
 - [step1: 컨테이너 없이 로컬에서 전체 흐름 구현 · 검증](docs/step1-report.md)
 - [step1 실행 안내서: 이 문서만 보고 혼자 따라 하기](docs/step1-runbook.md)
 - [step2 실행 안내서: 같은 시스템을 Docker 컨테이너로 띄우기](docs/step2-runbook.md)
+- [step2.1 실행 안내서: 서비스 이미지 3개(sensor-worker · dashboard-api · web)를 root가 아닌 사용자로 실행](docs/step2.1-runbook.md)
 - [step2.x 실행 안내서: 이미지 개선 (2.1 비루트 실행 ~ 2.4 Compose)](docs/step2x-runbook.md)
 - [step2.x 결과 보고서: 실행 사용자 적용 전 · 후, 빌드 시간 · 크기 비교](docs/step2x-report.md)
 
@@ -24,7 +25,7 @@
 | 단계 | 이미지 태그 | 바뀐 것 | 안내서 |
 |---|---|---|---|
 | step2 | `iot-*:step2` | 가장 기본 형태 (root 실행, web 컨테이너 포트 80) | [step2-runbook](docs/step2-runbook.md) (커밋 `87293bb` 기준) |
-| step2.1 | `iot-*:step2.1` | root가 아닌 사용자로 실행 (Python UID 10001, web UID 1000 · 포트 8080) | [step2x-runbook 1장](docs/step2x-runbook.md#1-step21-root가-아닌-사용자로-실행) |
+| step2.1 | `iot-sensor-worker` · `iot-dashboard-api` · `iot-web` `:step2.1` (나머지는 `:step2`) | 서비스 이미지 3개를 root가 아닌 사용자로 실행 (worker · api UID 10001, web UID 1000 · 포트 8080) | [step2.1-runbook](docs/step2.1-runbook.md) (11/17, 3개 기준) |
 | step2.2 | `iot-*:step2.2` | 빌드 속도 (명령 순서 · 빌드 캐시 마운트): 소스만 고친 재빌드 51초 → 3초 | [step2x-runbook 2장](docs/step2x-runbook.md#2-step22-이미지-빌드-속도-최적화) |
 | step2.3 | | 이미지 크기 (멀티 스테이지 · 바탕 이미지) | 예정 |
 | step2.4 | | Compose | 예정 |

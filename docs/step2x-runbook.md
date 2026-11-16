@@ -88,6 +88,8 @@ bash docker/down.sh
 
 ## 1. step2.1 root가 아닌 사용자로 실행
 
+> **11/17 변경:** step2.1은 서비스 이미지 3개(sensor-worker · dashboard-api · web)만 적용하는 것으로 바꿨다. 지금 기준 안내서는 [step2.1 안내서](step2.1-runbook.md)다. 이 장은 11/16에 5개 모두 적용했던 기록으로 남긴다.
+
 > **step2.2 이후에 1장을 다시 따라 할 때:** main의 스크립트 기본 태그가 `step2.2`로 바뀌었다. 1장은 step2.1 커밋에서 한다: `git switch --detach 93506dc` (그 커밋의 스크립트는 기본 태그가 `step2.1`), 끝나면 `git switch main`. 1.3의 `git switch main` · `git pull` 대신 이 명령을 쓴다.
 
 ### 1.1 왜 하나
