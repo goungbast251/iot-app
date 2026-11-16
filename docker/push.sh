@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# 이미지 5개를 linux/amd64로 빌드해 레지스트리에 push (태그 2개: step2, step2-<커밋>)
+# 레포 맨 위에서:
+#   bash docker/push.sh                          # 기본: ghcr.io/goungbast251
+#   bash docker/push.sh localhost:5001           # 연습용 로컬 레지스트리
+# 먼저 docker login 이 되어 있어야 한다 (ghcr.io: docs/step2-runbook.md 7장)
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REG="${1:-ghcr.io/goungbast251}"
+PLATFORM="${PLATFORM:-linux/amd64}"           # EKS 노드(x86_64)에서 돌 수 있게
+TAG="step2-$(git rev-parse --short HEAD)"      # 어느 커밋으로 만든 이미지인지
+
+build() {   # build <이미지 이름> <Dockerfile>
+  echo "== $REG/$1  ($PLATFORM, 태그 step2 · $TAG)"
+  docker buildx build --platform "$PLATFORM" -f "$2" -t "$REG/$1:step2" -t "$REG/$1:$TAG" --push .
+}
+build iot-local          local/Dockerfile
+build iot-sensor-worker  services/sensor-worker/Dockerfile
+build iot-dashboard-api  services/dashboard-api/Dockerfile
+build iot-simulator      simulator/Dockerfile
+build iot-web            services/web/Dockerfile
+
+echo
+echo "== 레지스트리에 올라간 플랫폼 (unknown/unknown은 빌드 기록이라 무시)"
+for n in iot-local iot-sensor-worker iot-dashboard-api iot-simulator iot-web; do
+  printf '%-45s ' "$REG/$n:$TAG"
+  docker buildx imagetools inspect "$REG/$n:$TAG" | awk '/Platform:/ {printf "%s ", $2}'
+  echo
+done

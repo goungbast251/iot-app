@@ -1,9 +1,38 @@
-# 이미지에 넣지 않을 것 (빌드 컨텍스트에서 뺌)
+# 빌드 컨텍스트에서 뺄 것 = 이미지에 들어가면 안 되거나 필요 없는 것
+# (docker build 맨 끝 "."이 보내는 폴더에서 아래를 뺀다. Dockerfile은 빼도 빌드에는 쓰인다)
+
+# 버전 관리 · 문서 · 실행 결과
 .git
+.github
+docs
+out
+**/*.md
+
+# 내 컴퓨터에 설치한 부품과 빌드 결과 (이미지 안에서 새로 설치 · 빌드한다)
 **/.venv
 **/node_modules
 **/dist
 **/__pycache__
+**/*.pyc
 **/.pytest_cache
-out
-docs
+
+# 테스트 코드와 테스트용 부품 (실행에 필요 없음)
+**/tests
+**/requirements-dev.txt
+**/pytest.ini
+local/env.local.sh
+schema/examples
+schema/validate_examples.py
+
+# 비밀 정보: 인증서 · 키 · 환경 파일이 실수로 이미지에 들어가지 않게
+**/*.pem
+**/*.key
+**/*.crt
+**/certs
+**/.env
+**/.env.*
+
+# Docker 관련 파일 자체
+**/Dockerfile
+.dockerignore
+docker

@@ -4,12 +4,21 @@ step1에서 내 컴퓨터에 직접 설치해서 돌린 시스템을, 이번에�
 
 - 회색 상자 안의 명령을 **복사해서 붙여 넣고 Enter**만 누르면 된다. 고쳐 쓸 곳은 없다.
 - 상자마다 **"이렇게 보이면 성공"** 그림이 있다. 내 화면과 같으면 다음으로 넘어간다.
-- 다르면 그 자리에서 멈추고 [8장 문제 해결](#8-문제-해결)에서 같은 증상을 찾는다.
+- 다르면 그 자리에서 멈추고 [9장 문제 해결](#9-문제-해결)에서 같은 증상을 찾는다.
 
 > 그림 속 화면은 2026-11-16에 이 문서의 명령을 그대로 실행해 찍은 **실제 화면**이다.
 > 긴 글자(컨테이너 ID), 시각, 숫자는 내 화면과 다를 수 있다. **모양과 굵은 글자**가 같으면 성공이다.
 > 노란 글자(`← ...`)와 노란 테두리는 설명을 위해 덧붙인 것이다.
 > step1을 먼저 해 봤다고 생각하고 쓴 문서다. 터미널 조작이 낯설면 [step1 안내서 0.3](step1-runbook.md#03-터미널-기본-조작)을 먼저 본다.
+> "설명 그림"은 따로 그린 그림이다. 7장의 레지스트리 화면은 내 컴퓨터 안의 연습용 레지스트리(`localhost:5001`)로 찍었다. GitHub 레지스트리(`ghcr.io`)에서는 주소만 다르다.
+
+**step2 과제와 이 문서의 위치**
+
+| 과제 | 완성 기준 | 이 문서 |
+|---|---|---|
+| 이미지 빌드 | Dockerfile을 작성하고 각 명령의 역할을 설명, 불필요한 파일은 빌드에서 제외 | [2.0 Dockerfile 한 줄씩 읽기](#20-dockerfile-한-줄씩-읽기), [2.2 만들기](#22-이미지-5개-만들기), [2.4 무엇이 들어갔나](#24-이미지에-무엇이-들어갔나-dockerignore) |
+| 컨테이너 실행 | 설정을 환경 변수로 지정해 컨테이너로 실행하고 테스트 시나리오 통과, 로그 · 상태 확인 | [3장 띄우기](#3-컨테이너-띄우기) (`--env-file`), [4.10 자동 검증](#410-자동-검증-시나리오-16개를-한-번에), [3.10 상태](#310-처음부터-끝까지-확인) · [5.1 로그](#51-로그-보기) |
+| 이미지 배포 | 태그를 붙여 레지스트리에 push, EKS 노드용 `linux/amd64` 이미지 포함 | [7장 이미지 배포](#7-이미지-배포-레지스트리에-올리기) |
 
 ---
 
@@ -22,10 +31,11 @@ step1에서 내 컴퓨터에 직접 설치해서 돌린 시스템을, 이번에�
 - [4. 기능 하나씩 확인하기 (시나리오 9개)](#4-기능-하나씩-확인하기-시나리오-9개)
 - [5. Docker 다뤄 보기](#5-docker-다뤄-보기)
 - [6. 끄기와 다시 켜기](#6-끄기와-다시-켜기)
-- [7. 자동 테스트](#7-자동-테스트)
-- [8. 문제 해결](#8-문제-해결)
-- [9. 용어 풀이](#9-용어-풀이)
-- [10. 한눈에 보기 (부록)](#10-한눈에-보기-부록)
+- [7. 이미지 배포 (레지스트리에 올리기)](#7-이미지-배포-레지스트리에-올리기)
+- [8. 자동 테스트](#8-자동-테스트)
+- [9. 문제 해결](#9-문제-해결)
+- [10. 용어 풀이](#10-용어-풀이)
+- [11. 한눈에 보기 (부록)](#11-한눈에-보기-부록)
 
 ---
 
@@ -41,6 +51,7 @@ step1에서 내 컴퓨터에 직접 설치해서 돌린 시스템을, 이번에�
 | 2장 이미지 만들기 | 10분 (내려받기 포함) | 코드를 고쳤을 때만 |
 | 3장 띄우기 | 10분 (내려받기 포함) | 1분 (스크립트 한 줄) |
 | 4장 기능 확인 | 15분 | 15분 |
+| 7장 레지스트리에 올리기 | 15분 | 코드를 고쳤을 때만 |
 
 ### 0.2 Docker가 뭔가
 
@@ -96,6 +107,10 @@ step1과 비교하면:
 - [ ] 8. 모두 지우고 스크립트 한 줄로 다시 띄워 같은 화면이 나옴
 - [ ] 9. 자동 테스트를 컨테이너 안에서 실행해 통과 (8 · 28 · 24 · 11)
 - [ ] 10. 자동 검증 **16개 중 16개 통과** (step1과 같은 시나리오 TC-01 ~ TC-16) — 4.10
+- [ ] 11. 이미지 안에 테스트 코드 · 개발용 파일이 없음 (`.dockerignore`) — 2.4
+- [ ] 12. worker · API · web이 `(healthy)` — 3.10
+- [ ] 13. 이미지 5개를 태그 2개(`step2`, `step2-커밋`)로 레지스트리에 push, 모두 `linux/amd64` — 7.2 · 7.4
+- [ ] 14. 레지스트리에서 받은 이미지로 다시 띄워 자동 검증 16개 중 16개 통과 — 7.3
 
 ---
 
@@ -198,6 +213,46 @@ ss -ltn | grep -E ':(1883|8000|8080|8081) ' ; echo 검사 끝
 
 우리 프로그램 5개를 각각 이미지로 만든다. 모든 명령은 **T1**에서, **레포 맨 위 폴더**(`~/iot-cloud/iot-app`)에서 실행한다.
 
+### 2.0 Dockerfile 한 줄씩 읽기
+
+Dockerfile은 "이미지에 무엇을 어떤 순서로 담을지" 적은 레시피다. 위에서 아래로 한 줄씩 실행되며, 줄마다 층(레이어)이 하나씩 쌓인다.
+
+![Dockerfile 읽는 법](images/runbook2/dockerfile.png)
+
+**명령 정리** (이 프로젝트의 Dockerfile 5개에 나오는 것 전부)
+
+| 명령 | 하는 일 | 이 프로젝트에서 |
+|---|---|---|
+| `FROM 이미지 [AS 이름]` | 바탕 이미지를 정한다. 그 위에 쌓는다 | `python:3.12-slim` (Python 4개), `node:22-alpine` · `nginx:1.27-alpine` (web) |
+| `WORKDIR 폴더` | 이후 명령의 기준 폴더 (없으면 만듦) | `/app` |
+| `COPY 내 컴퓨터 → 이미지` | 파일 복사. `.dockerignore`에 적은 것은 빠진다 | 서비스 폴더, 스키마 파일, nginx 설정 |
+| `COPY --from=단계 …` | 앞 단계에서 만든 결과만 가져온다 | web: node 단계의 `dist`만 nginx 단계로 |
+| `RUN 명령` | 이미지를 **만드는 중에** 명령 실행 | `pip install …`, `npm ci && npm run build` |
+| `ENV 이름=값` | 기본 환경 변수. 실행할 때 `--env-file` · `-e`로 바꿀 수 있다 | `WORKER_HTTP_PORT=8081`, `PYTHONUNBUFFERED=1`(로그 바로 출력) |
+| `EXPOSE 포트` | 쓰는 포트를 적어 둔다 (문서 역할, 실제로 여는 건 `docker run -p`) | 8081, 8000, 80 |
+| `HEALTHCHECK … CMD 명령` | Docker가 주기적으로 실행해 컨테이너가 건강한지 판단 → `docker ps`에 `(healthy)` | worker · API: `/healthz` 호출, web: 첫 화면 요청 |
+| `CMD [...]` | 컨테이너가 **켜질 때** 실행할 명령 (`docker run 이미지 다른명령`으로 바꿀 수 있다) | `python -m app.main`, `uvicorn …`, `python -m sim …` |
+
+**Dockerfile 5개 한눈에** (실제 파일에는 줄마다 설명 주석이 있다)
+
+| 이미지 | Dockerfile | 바탕 | 담는 것 | 실행 명령 | 상태 검사 |
+|---|---|---|---|---|---|
+| `iot-local` | `local/Dockerfile` | python:3.12-slim | `local/` + 임계치 초기값 | 브리지 (`python local/rule_bridge.py`) | 없음 |
+| `iot-sensor-worker` | `services/sensor-worker/Dockerfile` | python:3.12-slim | 서비스 코드 + 스키마 파일 | `python -m app.main` | `:8081/healthz` |
+| `iot-dashboard-api` | `services/dashboard-api/Dockerfile` | python:3.12-slim | 서비스 코드 | `uvicorn … --host 0.0.0.0 --port 8000` | `:8000/healthz` |
+| `iot-simulator` | `simulator/Dockerfile` | python:3.12-slim | 시뮬레이터 + 자동 검증 | `python -m sim --publisher mqtt` | 없음 (명령 입력용) |
+| `iot-web` | `services/web/Dockerfile` | node:22-alpine → **nginx:1.27-alpine** | 1단계에서 빌드한 화면 파일 + nginx 설정 | nginx (바탕 이미지에 정해진 명령) | `http://localhost/` |
+
+> **web만 두 단계(멀티 스테이지)인 이유:** 화면을 만들 때는 Node와 부품(수백 MB)이 필요하지만, 다 만든 화면 파일은 nginx만 있으면 보여 줄 수 있다. 그래서 1단계에서 만들고 2단계에는 결과만 담아 74MB로 줄였다.
+> 나머지 4개는 일부러 가장 단순하게 썼다. 더 작고 빠르게 만드는 것은 다음 단계(step2.5)에서 한다.
+
+파일을 직접 열어 보려면:
+
+```bash
+cd ~/iot-cloud/iot-app
+cat services/sensor-worker/Dockerfile
+```
+
 ### 2.1 명령 읽는 법
 
 ```
@@ -268,6 +323,35 @@ docker image ls --filter reference='iot-*:step2'
 > 이 Dockerfile들은 일부러 **가장 단순하게** 썼다. 코드 한 줄만 고쳐도 부품을 처음부터 다시 설치하고, 크기도 크다. 이걸 줄이는 게 다음 단계(step2.5)다.
 
 → **완료 기준 2번**
+
+### 2.4 이미지에 무엇이 들어갔나 (.dockerignore)
+
+`docker build` 맨 끝의 `.`은 "이 폴더를 재료로 보낸다"는 뜻이다. 그런데 이 폴더에는 이미지에 들어가면 안 되는 것도 있다. **`.dockerignore`** 파일에 적은 것은 재료에서 빠진다.
+
+| 뺀 것 (`.dockerignore`) | 왜 |
+|---|---|
+| `.venv`, `node_modules`, `dist`, `__pycache__` | 내 컴퓨터에 설치한 부품 · 빌드 결과. 이미지 안에서 새로 설치 · 빌드한다 (섞이면 안 됨) |
+| `tests`, `requirements-dev.txt`, `pytest.ini`, `schema/examples` | 테스트용. 실행에 필요 없다 |
+| `*.pem`, `*.key`, `*.crt`, `certs`, `.env` | **비밀 정보.** 실수로 이미지에 들어가 레지스트리에 올라가면 안 된다 |
+| `.git`, `docs`, `*.md`, `out` | 기록 · 문서 · 실행 결과 |
+| `Dockerfile`, `.dockerignore`, `docker` | Docker 설정 파일 자체 (빌드에는 따로 쓰인다) |
+
+확인: 소스 폴더와 이미지 안을 비교한다.
+
+```bash
+cd ~/iot-cloud/iot-app
+ls services/sensor-worker
+docker run --rm --entrypoint ls iot-sensor-worker:step2 /app
+```
+
+이렇게 보이면 성공 — 소스에 있던 `Dockerfile` · `README.md` · `pytest.ini` · `requirements-dev.txt` · `tests`가 **이미지에는 없다**:
+
+![이미지에 들어간 파일](images/runbook2/b-ignore.png)
+
+> `--entrypoint ls`: 이미지에 정해진 실행 명령(CMD) 대신 `ls`를 실행해 이미지 안을 들여다본다. `--rm`이라 보고 나면 지워진다.
+> 참고로 `.dockerignore`가 없으면 같은 이미지의 `/app`에 테스트 코드 등이 함께 들어가 크기가 4배(64KB → 264KB)가 됐다 (이 문서를 만들며 확인).
+
+→ **완료 기준 11번**
 
 ---
 
@@ -479,6 +563,25 @@ curl -s localhost:8081/metrics | grep -E '^sensor_worker_(messages|failures)_tot
 ![모두 정상](images/runbook2/web-normal.png)
 
 화면 각 부분의 뜻은 [step1 안내서 2.7](step1-runbook.md#27-t7-처음부터-끝까지-이어졌는지-확인)과 같다. → **완료 기준 3번, 4번**
+
+**컨테이너 상태 (HEALTHCHECK)** — worker · API · web은 Dockerfile의 `HEALTHCHECK`로 Docker가 30초마다 스스로 상태를 검사한다:
+
+```bash
+docker ps --format 'table {{.Names}}\t{{.Status}}'
+docker inspect --format '{{.State.Health.Status}}' sensor-worker dashboard-api web
+```
+
+이렇게 보이면 성공 — 세 컨테이너가 **`(healthy)`**:
+
+![컨테이너 상태](images/runbook2/r-health.png)
+
+| 상태 | 뜻 |
+|---|---|
+| `(health: starting)` | 막 켜져서 아직 검사 전 (처음 10초 + 첫 검사까지) |
+| `(healthy)` | 검사 통과 |
+| `(unhealthy)` | 3번 연속 실패. worker는 90초 넘게 대기 줄을 못 읽었다는 뜻 → [P12](#p12-컨테이너가-unhealthy) |
+
+→ **완료 기준 12번**
 
 ---
 
@@ -999,7 +1102,183 @@ bash docker/up.sh
 
 ---
 
-## 7. 자동 테스트
+## 7. 이미지 배포 (레지스트리에 올리기)
+
+지금까지 만든 이미지는 **내 컴퓨터에만** 있다. step3(EC2 위 Kubernetes) · step4(EKS)에서 쓰려면 다른 컴퓨터가 받아 갈 수 있는 **레지스트리**(이미지 창고)에 올려야 한다.
+
+### 7.1 레지스트리 · 태그 · 플랫폼
+
+![이미지 배포 흐름](images/runbook2/registry.png)
+
+| 말 | 뜻 | 이 프로젝트 |
+|---|---|---|
+| 레지스트리 | 이미지를 올려 두는 창고 | 연습: 내 컴퓨터의 `localhost:5001` / 진짜: GitHub 레지스트리 `ghcr.io/goungbast251` / step3 이후: AWS ECR (예정) |
+| 이미지 전체 이름 | `레지스트리/이름:태그` | `ghcr.io/goungbast251/iot-sensor-worker:step2` |
+| 태그 | 같은 이미지에 붙이는 이름표. 여러 개 붙일 수 있다 | `step2` (이 단계 최신) + `step2-<커밋 7자리>` (어느 코드로 만들었는지 고정). `latest`는 쓰지 않는다 |
+| 플랫폼 | 이미지가 어떤 CPU에서 도는지 | **`linux/amd64`** = EKS 노드(x86_64)용. 노트북이 ARM이어도 이 형식으로 만들어 올린다 |
+
+이 장의 명령은 모두 `docker/push.sh`가 한다. 이미지 하나에 대해 하는 일은 이것이다 (예: sensor-worker):
+
+```
+docker buildx build --platform linux/amd64 -f services/sensor-worker/Dockerfile \
+  -t ghcr.io/goungbast251/iot-sensor-worker:step2 \
+  -t ghcr.io/goungbast251/iot-sensor-worker:step2-$(git rev-parse --short HEAD) \
+  --push .
+```
+
+| 부분 | 뜻 |
+|---|---|
+| `buildx build` | 플랫폼을 고를 수 있는 빌드 명령 (Docker에 들어 있음) |
+| `--platform linux/amd64` | amd64용으로 만든다 |
+| `-t … -t …` | 태그 2개를 한 번에 붙인다 |
+| `--push` | 만들자마자 레지스트리에 올린다 |
+
+### 7.2 연습: 내 컴퓨터 안의 레지스트리에 올리기
+
+GitHub 계정 없이 먼저 연습한다. 레지스트리 프로그램도 이미지로 있어서 컨테이너 하나로 띄울 수 있다.
+
+```bash
+docker run -d --name registry -p 5001:5000 registry:2.8.3
+```
+
+긴 글자 한 줄(컨테이너 ID)이 나오면 된다. 이제 이미지 5개를 amd64로 만들어 올린다 (2~5분):
+
+```bash
+cd ~/iot-cloud/iot-app
+bash docker/push.sh localhost:5001
+```
+
+이렇게 보이면 성공 — 맨 아래 5줄에 모두 **`linux/amd64`**:
+
+![레지스트리에 올리기](images/runbook2/p-push.png)
+
+`unknown/unknown`은 이미지와 함께 올라가는 빌드 기록(어디서 어떻게 만들었는지 증명)이라 무시한다.
+
+올라간 이미지 하나를 자세히 본다:
+
+```bash
+docker buildx imagetools inspect localhost:5001/iot-sensor-worker:step2
+```
+
+![올라간 이미지 확인](images/runbook2/p-inspect.png)
+
+레지스트리 안 목록과 태그도 볼 수 있다:
+
+```bash
+curl -s localhost:5001/v2/_catalog; echo
+curl -s localhost:5001/v2/iot-sensor-worker/tags/list; echo
+```
+
+![레지스트리 목록](images/runbook2/p-catalog.png)
+
+### 7.3 레지스트리에서 받아서 띄우고 시나리오 확인
+
+올린 이미지가 정말 쓸 수 있는지, **레지스트리에서 받은 이미지로** 전체를 다시 띄워 자동 검증까지 한다. T2의 시뮬레이터가 켜져 있으면 먼저 `quit`.
+
+```bash
+cd ~/iot-cloud/iot-app
+bash docker/down.sh
+docker image rm $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^localhost:5001/')
+IMAGE_PREFIX=localhost:5001/ bash docker/up.sh
+```
+
+두 번째 줄은 내 컴퓨터에 남은 `localhost:5001/…` 이름표를 지워서, 다음 줄이 **레지스트리에서 새로 받아 오게** 한다 (`requires at least 1 argument`가 나오면 지울 게 없다는 뜻이라 무시). `IMAGE_PREFIX`는 `up.sh`가 쓸 이미지 이름 앞부분이다.
+
+이렇게 보이면 성공 — **`Unable to find image ... locally`** 뒤 **`Downloaded newer image`** (= 레지스트리에서 받아 옴):
+
+![레지스트리 이미지로 띄우기](images/runbook2/p-up-reg.png)
+
+자동 검증도 레지스트리의 시뮬레이터 이미지로 한다 (약 4분):
+
+```bash
+cd ~/iot-cloud/iot-app
+docker run --rm --name verify --network iot-net --env-file docker/env.docker localhost:5001/iot-simulator:step2 python -m sim.verify
+```
+
+![레지스트리 이미지로 자동 검증](images/runbook2/p-verify-reg.png)
+
+**16개 중 16개 통과**면 레지스트리에 올린 이미지가 그대로 동작한다는 뜻이다. → **완료 기준 14번** (연습)
+
+### 7.4 진짜 배포: GitHub 레지스트리(ghcr.io)에 올리기
+
+7.2 · 7.3과 같은 일을 인터넷의 레지스트리에 한다. GitHub 계정 `goungbast251`의 레지스트리 `ghcr.io/goungbast251`을 쓴다.
+
+> 이 절의 명령은 이 문서를 만든 환경에서 GitHub 로그인을 할 수 없어 **직접 실행해 보지 못했다.** 그래서 그림 대신 나와야 할 글자를 적었다. 올리는 · 확인하는 명령 자체는 7.2 · 7.3과 같고 주소만 다르다.
+
+**① GitHub CLI 준비** (step1에서 `gh`를 쓰지 않았다면):
+
+```bash
+sudo apt install -y gh
+gh auth status
+```
+
+`Logged in to github.com account goungbast251`이 나오면 ②로. 아니면 로그인한다 (질문 답은 [step1 안내서 1.5 (나)](step1-runbook.md#15-레포프로젝트-파일-받기) 표와 같다):
+
+```bash
+gh auth login
+```
+
+**② 레지스트리에 올릴 권한 받기** — 브라우저가 열리면 화면의 8자리 코드를 넣고 승인한다:
+
+```bash
+gh auth refresh -h github.com -s write:packages
+```
+
+**③ Docker가 ghcr.io에 로그인**:
+
+```bash
+gh auth token | docker login ghcr.io -u goungbast251 --password-stdin
+```
+
+이렇게 나오면 성공:
+
+```
+Login Succeeded
+```
+
+**④ 이미지 5개 올리기** (2~5분, 7.2와 같은 화면에 주소만 `ghcr.io/goungbast251`):
+
+```bash
+cd ~/iot-cloud/iot-app
+bash docker/push.sh
+```
+
+맨 아래 5줄이 모두 `ghcr.io/goungbast251/iot-…:step2-<커밋>   linux/amd64 unknown/unknown`이면 성공. → **완료 기준 13번**
+
+**⑤ 확인**:
+
+```bash
+docker buildx imagetools inspect ghcr.io/goungbast251/iot-sensor-worker:step2
+```
+
+`Platform:    linux/amd64` 줄이 있으면 된다. 브라우저에서 `https://github.com/goungbast251?tab=packages`를 열면 패키지 5개(`iot-local`, `iot-sensor-worker`, `iot-dashboard-api`, `iot-simulator`, `iot-web`)가 보인다.
+
+**⑥ (선택) ghcr.io 이미지로 띄우고 검증** — 7.3과 같은 순서:
+
+```bash
+cd ~/iot-cloud/iot-app
+bash docker/down.sh
+docker image rm $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^ghcr.io/goungbast251/')
+IMAGE_PREFIX=ghcr.io/goungbast251/ bash docker/up.sh
+docker run --rm --name verify --network iot-net --env-file docker/env.docker ghcr.io/goungbast251/iot-simulator:step2 python -m sim.verify
+```
+
+> **공개 범위:** ghcr.io 패키지는 처음에 **비공개**다. 이 컴퓨터는 ③에서 로그인했으니 받을 수 있다. 다른 컴퓨터 · Kubernetes에서 받으려면 그쪽에서도 로그인(Kubernetes는 이미지 받기용 Secret)하거나, GitHub 패키지 설정에서 공개로 바꾼다.
+> **EKS(step4)에서는** 같은 이미지를 AWS의 레지스트리(ECR)에 올려 쓸 예정이다. 명령은 `bash docker/push.sh <ECR 주소>`로 같다 (예정).
+
+### 7.5 연습용 레지스트리 정리
+
+다 했으면 연습용 레지스트리를 지운다 (안의 이미지도 함께 사라진다):
+
+```bash
+docker rm -f registry
+```
+
+평소처럼 내 컴퓨터의 이미지로 띄우려면 `IMAGE_PREFIX` 없이 `bash docker/up.sh`.
+
+---
+
+## 8. 자동 테스트
 
 내 컴퓨터에 Python 부품을 설치하지 않고, **일회용 Python 컨테이너** 안에서 테스트를 돌린다. 띄워 둔 컨테이너와 상관없이 언제든 할 수 있다. 1~2분 걸린다.
 
@@ -1023,7 +1302,7 @@ docker run --rm -v "$PWD":/src:ro -w /src python:3.12-slim bash docker/test.sh
 
 ---
 
-## 8. 문제 해결
+## 9. 문제 해결
 
 먼저 **무엇이 꺼져 있는지** 본다:
 
@@ -1163,9 +1442,35 @@ docker builder prune -f
 
 step1과 같다: [step1 P7](step1-runbook.md#p7-화면이-불러오는-중에서-안-바뀜--그래프가-비어-있음), [step1 P8](step1-runbook.md#p8-알림이-안-옴). 확인 명령 앞에 `docker exec tools`만 붙이면 된다.
 
+### P12. 컨테이너가 (unhealthy)
+
+상태 검사가 왜 실패했는지 Docker가 기록해 둔 마지막 결과를 본다 (예: sensor-worker):
+
+```bash
+docker inspect --format '{{range .State.Health.Log}}{{.ExitCode}} {{.Output}}{{println}}{{end}}' sensor-worker
+docker logs --tail 20 sensor-worker
+```
+
+첫 명령은 최근 검사 결과를 한 줄씩 보여 준다. 앞 숫자 `0`은 성공, `1`은 실패이고 뒤에 실패 이유가 붙는다.
+
+| 컨테이너 | 흔한 원인 | 해결 |
+|---|---|---|
+| sensor-worker | 대기 줄(elasticmq)이 꺼졌거나 비어서 90초 넘게 못 읽음 | `docker start elasticmq` → `docker exec tools python local/init_aws.py` |
+| dashboard-api | 프로그램이 죽음 | `docker logs --tail 20 dashboard-api`의 마지막 줄을 보고 [P5](#p5-화면에-api-연결-실패--응답-500) |
+| web | nginx 설정 오류 | `docker logs web` |
+
+### P13. docker push가 denied / unauthorized
+
+| 메시지 | 원인 | 해결 |
+|---|---|---|
+| `unauthorized: authentication required` | ghcr.io에 로그인 안 함 | 7.4 ③ |
+| `denied: permission_denied` / `... does not match expected scopes` | 토큰에 올리기 권한이 없음 | 7.4 ② → ③ 다시 |
+| `connect: connection refused` (`localhost:5001`) | 연습용 레지스트리가 꺼짐 | 7.2 첫 상자 (`docker run -d --name registry …`), 이미 있다고 나오면 `docker start registry` |
+| `fatal: not a git repository` | 레포 폴더 밖에서 실행 (태그에 넣을 커밋 번호를 못 읽음) | 상자 첫 줄 `cd ~/iot-cloud/iot-app`부터 |
+
 ---
 
-## 9. 용어 풀이
+## 10. 용어 풀이
 
 | 용어 | 쉬운 말 |
 |---|---|
@@ -1190,14 +1495,21 @@ step1과 같다: [step1 P7](step1-runbook.md#p7-화면이-불러오는-중에서
 | DynamoDB Local | AWS가 만든 연습용 DynamoDB |
 | nginx | 화면 파일을 주는 웹 서버. 여기서는 `/api` 요청을 API 컨테이너로 넘기는 일도 한다 |
 | UTC | 세계 표준시. 컨테이너 로그의 시각이 이걸로 찍힌다 (한국 = UTC + 9시간) |
+| `.dockerignore` | 이미지 재료에서 뺄 파일 목록 |
+| 멀티 스테이지 | Dockerfile에 `FROM`이 여러 개. 앞 단계에서 만든 결과만 마지막 이미지에 담는 방법 (web) |
+| HEALTHCHECK | Docker가 주기적으로 컨테이너 상태를 검사하게 하는 Dockerfile 명령. `docker ps`에 `(healthy)` |
+| 레지스트리 | 이미지를 올려 두는 창고 (Docker Hub, GitHub ghcr.io, AWS ECR) |
+| push / pull | 레지스트리에 올리기 / 받아 오기 |
+| 플랫폼 (`linux/amd64`) | 이미지가 도는 OS/CPU 종류. amd64 = 일반 PC · 서버 · EKS 노드의 x86_64 |
+| buildx | 플랫폼을 골라 빌드하고 바로 올릴 수 있는 Docker 빌드 명령 |
 
 나머지 용어(큐, 브리지, worker 등)는 [step1 안내서 7장](step1-runbook.md#7-용어-풀이).
 
 ---
 
-## 10. 한눈에 보기 (부록)
+## 11. 한눈에 보기 (부록)
 
-### 10.1 컨테이너 10개
+### 11.1 컨테이너 10개
 
 | 이름 | 이미지 | 내 컴퓨터에서 접속 | 역할 (= 실제 AWS) |
 |---|---|---|---|
@@ -1212,7 +1524,7 @@ step1과 같다: [step1 P7](step1-runbook.md#p7-화면이-불러오는-중에서
 | web | `iot-web:step2` | **8080** | 화면 (nginx) |
 | simulator | `iot-simulator:step2` | - | 가짜 센서 6개 (T2) |
 
-### 10.2 파일
+### 11.2 파일
 
 | 파일 | 내용 |
 |---|---|
@@ -1223,9 +1535,9 @@ step1과 같다: [step1 P7](step1-runbook.md#p7-화면이-불러오는-중에서
 | `services/web/Dockerfile`, `services/web/nginx.conf` | 화면 이미지 (node로 만들고 nginx로 서빙) |
 | `.dockerignore` | 이미지에 넣지 않을 것 (`.venv`, `node_modules` 등) |
 | `docker/env.docker` | 컨테이너 공통 설정 (접속 주소는 컨테이너 이름) |
-| `docker/build.sh` · `up.sh` · `down.sh` · `test.sh` | 이미지 5개 만들기 · 9개 띄우기 · 모두 지우기 · 테스트 |
+| `docker/build.sh` · `up.sh` · `down.sh` · `test.sh` · `push.sh` | 이미지 5개 만들기 · 9개 띄우기(`IMAGE_PREFIX`로 레지스트리 이미지) · 모두 지우기 · 테스트 · 레지스트리에 올리기(linux/amd64) |
 
-### 10.3 자주 쓰는 명령 (T1)
+### 11.3 자주 쓰는 명령 (T1)
 
 | 명령 | 하는 일 |
 |---|---|
@@ -1238,11 +1550,13 @@ step1과 같다: [step1 P7](step1-runbook.md#p7-화면이-불러오는-중에서
 | `docker exec tools python local/sqs_tool.py stats` | 대기 줄 · DLQ 건수 |
 | `docker exec tools python local/init_aws.py` | 대기 줄 · 장부 다시 만들기 |
 | `docker exec bridge cat out/iot-rule-errors.jsonl` | 브리지가 걸러 낸 메시지 |
+| `bash docker/push.sh` | 이미지 5개를 linux/amd64로 ghcr.io에 올리기 (태그 step2 · step2-커밋) |
+| `docker buildx imagetools inspect 이미지` | 레지스트리에 올라간 이미지의 플랫폼 확인 |
 | `curl -s localhost:8081/metrics \| grep _total` | worker 숫자 |
 
 시뮬레이터 명령(T2)은 step1과 같다: [step1 안내서 8.3](step1-runbook.md#83-시뮬레이터-명령-t6).
 
-### 10.4 주소
+### 11.4 주소
 
 | 주소 | 무엇 |
 |---|---|
