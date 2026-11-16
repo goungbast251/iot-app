@@ -4,6 +4,7 @@
 
 ## 결과 보고서
 
+- [단계별 계획: step1 → step2 → step2.1 ~ 2.4 → step3 → step4](docs/roadmap.md)
 - [워크로드 분석: 구성도, 실행 조건(언어 · 런타임 · 포트), 데이터 저장 위치, 설정 항목](docs/workload-analysis.md)
 - [테스트 시나리오: TC-01 ~ TC-16, 모든 단계 공통 기준 + 자동 검증 `python -m sim.verify`](docs/test-scenarios.md)
 - [기능명세서: 무엇을 하는지, 언제 어떻게 동작하는지, 어떻게 확인하는지](docs/functional-spec.md)

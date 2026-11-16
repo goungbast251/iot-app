@@ -1,4 +1,4 @@
-# sensor-worker 이미지 (step2: 가장 단순한 형태, 레이어 캐시 · 용량 최적화는 step2.5)
+# sensor-worker 이미지 (step2: 가장 단순한 형태, 비루트 실행은 step2.1, 빌드 속도는 step2.2, 크기는 step2.3)
 # 빌드: 레포 맨 위에서  docker build -f services/sensor-worker/Dockerfile -t iot-sensor-worker:step2 .
 
 # 바탕 이미지: Debian + Python 3.12 (slim = 꼭 필요한 것만 든 작은 판)

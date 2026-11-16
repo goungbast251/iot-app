@@ -1,0 +1,99 @@
+# 단계별 계획 (2026-11-16 개정: step2.5 → step2.1 ~ 2.4)
+
+같은 앱, 같은 테스트 시나리오([TC-01 ~ TC-16](test-scenarios.md))를 실행 환경만 바꿔 가며 확인한다. 모든 단계의 끝은 **자동 검증 16개 중 16개 통과**다.
+
+## 1. 전체 단계
+
+| 단계 | 내용 | 핵심 산출물 | 상태 |
+|---|---|---|---|
+| step1 | 로컬 직접 실행 (이미지 · 컨테이너 없음) | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [안내서](step1-runbook.md) | 완료 (11/16) |
+| step2 | Docker 이미지 · 컨테이너 (`docker run`, compose 없음) | Dockerfile 5개, `.dockerignore`, HEALTHCHECK, 레지스트리 push(linux/amd64), [안내서](step2-runbook.md) | 완료 (11/16) |
+| **step2.1** | root가 아닌 사용자로 실행 | 컨테이너 안의 실행 사용자 확인 결과 | 다음 |
+| **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계 | |
+| **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표 | |
+| **step2.4** | Compose로 APP · DB 함께 실행 | `compose.yaml`과 실행 결과 | |
+| step3 | EC2 위 Kubernetes (EKS 아님), 실제 IoT Core · SQS · DynamoDB · SNS | 매니페스트(Kustomize), 같은 시나리오 통과 | 11/19 이후 (EC2는 11/18부터) |
+| step4 | AWS 전체 (EKS Auto Mode, KEDA, ALB) | 최종 아키텍처 | |
+
+step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Compose를 쓴다.
+
+## 2. step2.1 ~ 2.4 세부 계획
+
+### 공통 규칙
+
+- **기준선(개선 전)** = step2 이미지 (태그 `:step2`). 단계마다 새 태그를 붙여 나란히 비교한다: `:step2.1`, `:step2.2`, `:step2.3`. 개선이 쌓이므로 각 단계의 "개선 전"은 바로 앞 단계다.
+- **측정은 같은 컴퓨터에서, 명령 한 줄로** 다시 잴 수 있게 스크립트(`docker/measure.sh`)로 만든다. 표에는 측정한 컴퓨터와 날짜를 적는다.
+- 단계마다 확인할 것: 이미지 5개 빌드 → 띄우기 → 상태 `healthy` → **자동 검증 16/16**.
+- 안내서는 지금처럼 비전공자가 명령을 복사해 붙여 넣기만 하면 같은 결과가 나오게 쓰고, 실제 화면 그림을 넣는다.
+- 공개 이미지 4개(mosquitto · dynamodb-local · elasticmq · moto)는 고치지 않는다. 실행 사용자 확인 결과만 함께 기록한다.
+
+### step2.1 root가 아닌 사용자로 실행
+
+| 항목 | 내용 |
+|---|---|
+| 왜 | 컨테이너가 뚫려도 root 권한을 갖지 못하게. Kubernetes(step3 · 4)의 `runAsNonRoot` 정책을 미리 통과하기 위해 |
+| Python 이미지 4개 | 전용 사용자(UID 10001)를 만들고 `USER 10001`. 숫자로 적어야 Kubernetes가 비루트인지 판단할 수 있다. 앱 파일은 root 소유 · 읽기 전용으로 둔다 |
+| web (nginx) | nginx는 80번 포트에 root가 필요하다 → 비루트용 nginx 이미지(`nginxinc/nginx-unprivileged`)로 바꾸고 컨테이너 포트를 **8080**으로. 브라우저 주소 `localhost:8080`은 그대로, 실행 명령은 `-p 8080:8080`으로 바뀐다 |
+| 영향 받는 곳 | Dockerfile 5개, `services/web/nginx.conf`(listen 8080), `docker/up.sh`, HEALTHCHECK 주소, step2 안내서의 web 명령 |
+| 자료에 남길 것 | **실행 사용자 확인 결과**: 컨테이너 10개 각각 `docker exec <이름> id`, `docker inspect --format '{{.Config.User}}'` 결과를 **적용 전 · 후 표**로. root로 파일 쓰기가 막히는지(예: `/app`에 파일 만들기 → Permission denied)도 한 줄 |
+| 완료 기준 | 우리 이미지 5개 모두 `uid=10001`(web은 nginx 사용자), 상태 healthy, 자동 검증 16/16 |
+
+### step2.2 이미지 빌드 속도 최적화
+
+| 항목 | 내용 |
+|---|---|
+| 지금 문제 | `COPY 소스 전체` → `pip install` 순서라, **코드 한 줄만 고쳐도 부품을 처음부터 다시 설치**한다 |
+| 방법 ① 명령 순서 | 자주 안 바뀌는 것 먼저: `COPY requirements.txt` → `pip install` → `COPY 소스`. web은 `COPY package.json package-lock.json` → `npm ci` → `COPY 소스` → `npm run build` |
+| 방법 ② 빌드 캐시 | BuildKit 캐시 마운트 `RUN --mount=type=cache,target=/root/.cache/pip`(npm은 `/root/.npm`) → 부품 목록이 바뀌어도 내려받은 파일을 다시 쓴다 |
+| 측정 경우 | (a) 처음 빌드(캐시 비움) (b) 아무것도 안 바꾸고 다시 빌드 (c) **소스 한 줄만 바꾸고** 다시 빌드 (d) 부품 목록(requirements)만 바꾸고 다시 빌드 |
+| 자료에 남길 것 | **개선 전후 빌드 시간 비교표** (이미지 5개 × 경우 a~d × 전/후 ①/후 ①+②), **소스만 바꾼 재빌드에서 재사용된 단계**(빌드 로그의 `CACHED` 줄 전후 비교) |
+| 완료 기준 | (c)에서 `pip install` · `npm ci` 단계가 `CACHED`, 시간이 개선 전보다 짧음, 자동 검증 16/16 |
+
+### step2.3 이미지 크기 최적화
+
+| 방법 | 하는 것 | 비교 대상 |
+|---|---|---|
+| ① 베이스 이미지 선택 | `python:3.12-slim`(지금) vs `python:3.12-alpine` vs `python:3.12`(전체판, 비교용). 실제로 빌드 · 실행 · 자동 검증까지 되는 것 중 가장 작은 것을 고른다. web은 `nginx` vs `nginx-unprivileged` 알파인판 | 이미지 크기, 빌드 시간, 동작 여부 |
+| ② 멀티 스테이지 | Python: 1단계에서 가상환경(`/opt/venv`)에 부품을 설치하고, 2단계에는 그 가상환경과 소스만 복사 (pip · 설치 찌꺼기 제외). web: 이미 적용 → "적용 안 한 버전"(node 이미지 하나로 빌드 · 서빙)을 따로 만들어 비교 | 이미지 크기 |
+| ③ 빌드 컨텍스트 제외 | `.dockerignore` (step2에서 적용) → "없는 버전"과 비교 | 보내는 재료 크기, 이미지 안 파일 수 · 크기, 빌드 시간 |
+| 자료에 남길 것 | **방법별 개선 전후 빌드 시간 · 이미지 크기 비교표** (이미지 5개 × 방법 ①②③ × 전/후), 고른 베이스 이미지와 이유 |
+| 완료 기준 | 이미지 5개 모두 step2보다 작음, 비루트 · healthy 유지, 자동 검증 16/16 |
+
+> step2에서 이미 적용한 web 멀티 스테이지와 `.dockerignore`는 "적용 안 한 버전"을 일부러 만들어 같은 컴퓨터에서 재고, 그 숫자를 "개선 전"으로 쓴다.
+
+### step2.4 Compose로 APP · DB 함께 실행
+
+| 항목 | 내용 |
+|---|---|
+| 무엇 | 레포 맨 위 `compose.yaml` 하나로 10개(APP: bridge · sensor-worker · dashboard-api · web · simulator, DB · 인프라: dynamodb · elasticmq · moto · mosquitto, 초기화 1회)를 함께 띄운다 |
+| 설계 | 설정은 지금처럼 `docker/env.docker`(`env_file`), 네트워크 · 이름은 Compose가 만든다. 초기화(`init_aws.py`)는 한 번 돌고 끝나는 서비스로, 브리지 · worker는 초기화가 성공한 뒤에 뜨게(`depends_on: condition: service_completed_successfully`). 시뮬레이터는 평소에 안 뜨고 필요할 때 `docker compose run`으로 |
+| 실행 · 확인 명령 | `docker compose up -d --build` → `docker compose ps`(상태 healthy) → `docker compose logs` → `docker compose run --rm simulator python -m sim.verify` → `docker compose down` |
+| 자료에 남길 것 | **`compose.yaml` 전문과 줄별 설명**, **실행 결과** (`up` · `ps` · `logs` · 자동 검증 16/16 화면), step2 `docker run` 방식과 명령 수 비교 |
+| 완료 기준 | 명령 한 줄로 전체가 뜨고 자동 검증 16/16, `down` 한 줄로 정리 |
+
+### 순서와 예상 시간
+
+| 순서 | 단계 | 예상 | 의존 |
+|---|---|---|---|
+| 1 | step2.1 | 1시간 | 없음 |
+| 2 | step2.2 | 1시간 30분 | 2.1의 Dockerfile 위에서 |
+| 3 | step2.3 | 1시간 30분 | 2.2 위에서 (순서 최적화가 끝나야 크기 비교가 공정) |
+| 4 | step2.4 | 1시간 | 2.3의 최종 이미지로 |
+| 5 | 레지스트리 다시 올리기 | 15분 | 최종 이미지를 `step2.4` 태그로 push (step3에서 씀) |
+
+11/17 안에 끝내고, 11/18 EC2 준비 → 11/19부터 step3.
+
+### 문서 계획
+
+| 문서 | 내용 |
+|---|---|
+| `docs/step2x-runbook.md` (새로) | 2.1 ~ 2.4 따라 하기: 명령 복사 · 붙여 넣기 + 실제 화면 그림 + 확인 방법 |
+| `docs/step2x-report.md` (새로) | 자료: 실행 사용자 확인 결과, 비교표(빌드 시간 · 크기), 재사용된 단계, `compose.yaml`과 실행 결과 |
+| `docs/step2-runbook.md` | 2.1에서 바뀌는 web 포트 등 반영 |
+| `docker/measure.sh` (새로) | 비교표 숫자를 다시 재는 스크립트 |
+
+## 3. step3 · step4 (요약)
+
+- step3: EC2 위 Kubernetes(배포판 미정: k3s · kubeadm 등), 실제 AWS 서비스, Pod Identity 대신 IAM 사용자 키를 Secret으로, ALB 대신 nginx Ingress, KEDA는 액세스 키로. 이미지는 ghcr.io(비공개 → 이미지 받기용 Secret) 또는 ECR
+- step4: EKS Auto Mode, 2개 가용 영역, KEDA, ALB, Grafana
+- 공통: 배포는 `kubectl apply -k`, 이미지 태그 `latest` 금지, AWS 서비스는 11/19부터

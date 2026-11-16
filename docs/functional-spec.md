@@ -3,7 +3,7 @@
 | 항목 | 내용 |
 |---|---|
 | 대상 | `iot-app` 레포 main (2026-11-16 기준, 커밋 `807990c` 이후) |
-| 구현 단계 | step1(로컬 직접 실행) · step2(Docker 컨테이너) 완료. step2.5 · step3 · step4는 **예정** |
+| 구현 단계 | step1(로컬 직접 실행) · step2(Docker 컨테이너) 완료. step2.1 ~ 2.4 · step3 · step4는 **예정** ([단계별 계획](roadmap.md)) |
 | 근거 | 이 문서의 숫자와 규칙은 모두 레포의 코드 · 설정 파일에서 확인한 값이다. 각 기능 끝의 "근거 파일"에 위치를 적었다 |
 | 함께 볼 문서 | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [step1 보고서](step1-report.md), [step1 안내서](step1-runbook.md), [step2 안내서](step2-runbook.md) |
 
@@ -847,7 +847,7 @@ API 설명서 화면 (`/api/docs`):
 
 ### 7.5 예정 비기능 요구사항
 
-step2.5: 이미지 크기 · 빌드 시간 줄이기 (지금: dashboard-api 304MB, sensor-worker 251MB, local 247MB, simulator 196MB, web 74MB).
+step2.1: root가 아닌 사용자로 실행. step2.2: 빌드 속도(명령 순서, 빌드 캐시). step2.3: 이미지 크기(멀티 스테이지, 베이스 이미지, 빌드 컨텍스트 제외; 지금 dashboard-api 304MB, sensor-worker 251MB, local 247MB, simulator 196MB, web 74MB). step2.4: Compose로 APP · DB 함께 실행. 자세히는 [단계별 계획](roadmap.md).
 step3: EC2 위 Kubernetes, 실제 AWS 서비스, IAM 사용자 키를 Kubernetes Secret으로.
 step4: EKS Auto Mode, 2개 가용 영역, KEDA 자동 확장, ALB, Grafana.
 

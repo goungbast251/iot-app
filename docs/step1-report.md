@@ -45,7 +45,10 @@ AWS 서비스는 11/19부터 쓸 수 있으므로, 각 서비스를 로컬 대�
 |---|---|---|
 | **step1** | **로컬 직접 실행 (이미지 · 컨테이너 사용 안 함)** | **완료** |
 | step2 | Docker 이미지 · 컨테이너만 사용 (compose 없이 `docker run`) | 다음 |
-| step2.5 | 이미지 최적화 (Dockerfile 레이어 · 캐시, 멀티 스테이지) | |
+| step2.1 | root가 아닌 사용자로 실행 | |
+| step2.2 | 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | |
+| step2.3 | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | |
+| step2.4 | Compose로 APP · DB 함께 실행 | |
 | step3 | EC2 위 Kubernetes + 실제 AWS 서비스 (EKS 사용 안 함) | 11/19 이후 |
 | step4 | AWS 전체 (EKS Auto Mode) | |
 
@@ -462,4 +465,4 @@ cd simulator && python -m sim --publisher mqtt               # 6: 시뮬레이�
 - 서비스별 이미지 (dynamodb-local, ElasticMQ, moto, Mosquitto) + 직접 만든 이미지를 compose 없이 `docker run`과 사용자 정의 네트워크로 연결
 - SQS(ElasticMQ)와 SNS(moto)가 다른 컨테이너가 되므로, 서비스별 엔드포인트 변수(`AWS_ENDPOINT_URL_SQS`, `_SNS`, `_DYNAMODB`)로 나누고 로컬 알림 확인 방법을 바꿔야 함
 - web은 nginx 이미지 (정적 파일 + 로컬에서는 `/api`를 dashboard-api 컨테이너로 프록시)
-- step2.5: 레이어 캐시와 멀티 스테이지로 빌드 시간 · 이미지 크기를 줄이고 전후 수치 기록
+- step2.1 ~ 2.4 (11/16 계획 개정): 비루트 실행 → 빌드 속도 → 이미지 크기 → Compose. 실행 사용자 확인 결과, 방법별 전후 빌드 시간 · 크기 비교표, 소스만 바꾼 재빌드에서 재사용된 단계, compose.yaml과 실행 결과를 남긴다 ([단계별 계획](roadmap.md))
