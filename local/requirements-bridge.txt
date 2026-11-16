@@ -1,0 +1,4 @@
+# iot-local 이미지(브리지 + 도구)에 넣는 부품 (step2.2에서 Dockerfile 안의 목록을 파일로 뺐다)
+# local/requirements.txt와 달리 moto(로컬 AWS 서버)는 뺀다 → 컨테이너에서는 moto를 공개 이미지로 따로 띄운다
+boto3>=1.34
+paho-mqtt>=2.1,<3
