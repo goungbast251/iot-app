@@ -10,7 +10,7 @@ step1에서 내 컴퓨터에 직접 설치해서 돌린 시스템을, 이번에�
 > 긴 글자(컨테이너 ID), 시각, 숫자는 내 화면과 다를 수 있다. **모양과 굵은 글자**가 같으면 성공이다.
 > 노란 글자(`← ...`)와 노란 테두리는 설명을 위해 덧붙인 것이다.
 > step1을 먼저 해 봤다고 생각하고 쓴 문서다. 터미널 조작이 낯설면 [step1 안내서 0.3](step1-runbook.md#03-터미널-기본-조작)을 먼저 본다.
-> "설명 그림"은 따로 그린 그림이다. 7장의 레지스트리 화면은 내 컴퓨터 안의 연습용 레지스트리(`localhost:5001`)로 찍었다. GitHub 레지스트리(`ghcr.io`)에서는 주소만 다르다.
+> "설명 그림"은 따로 그린 그림이다. 7장의 레지스트리 화면은 내 컴퓨터 안의 연습용 레지스트리(`localhost:5001`)로 찍었다. Docker Hub(`goungbast251`)에서는 주소만 다르다.
 
 **step2 과제와 이 문서의 위치**
 
@@ -51,7 +51,7 @@ step1에서 내 컴퓨터에 직접 설치해서 돌린 시스템을, 이번에�
 | 2장 이미지 만들기 | 10분 (내려받기 포함) | 코드를 고쳤을 때만 |
 | 3장 띄우기 | 10분 (내려받기 포함) | 1분 (스크립트 한 줄) |
 | 4장 기능 확인 | 15분 | 15분 |
-| 7장 레지스트리에 올리기 | 15분 | 코드를 고쳤을 때만 |
+| 7장 레지스트리에 올리기 | 30분 ~ 1시간 (이미지가 커서) | 코드를 고쳤을 때만 |
 
 ### 0.2 Docker가 뭔가
 
@@ -109,8 +109,8 @@ step1과 비교하면:
 - [ ] 10. 자동 검증 **16개 중 16개 통과** (step1과 같은 시나리오 TC-01 ~ TC-16) — 4.10
 - [ ] 11. 비밀 정보(인증서 등)가 이미지에 들어가지 않음 (`.dockerignore`) — 2.4
 - [ ] 12. worker · API · web이 `(healthy)` — 3.10
-- [ ] 13. 이미지 5개를 태그 2개(`step2`, `step2-커밋`)로 레지스트리에 push, 모두 `linux/amd64` — 7.2 · 7.4
-- [ ] 14. 레지스트리에서 받은 이미지로 다시 띄워 자동 검증 16개 중 16개 통과 — 7.3
+- [ ] 13. 이미지 5개를 태그 2개(`step2`, `step2-커밋`)로 Docker Hub에 push, 모두 `linux/amd64` — 7.4 (연습: 7.2)
+- [ ] 14. 레지스트리에서 받은 이미지로 다시 띄워 자동 검증 16개 중 16개 통과 — 7.4 ⑤ (연습: 7.3)
 
 ---
 
@@ -1129,8 +1129,8 @@ bash docker/up.sh
 
 | 말 | 뜻 | 이 프로젝트 |
 |---|---|---|
-| 레지스트리 | 이미지를 올려 두는 창고 | 연습: 내 컴퓨터의 `localhost:5001` / 진짜: GitHub 레지스트리 `ghcr.io/goungbast251` / step3 이후: AWS ECR (예정) |
-| 이미지 전체 이름 | `레지스트리/이름:태그` | `ghcr.io/goungbast251/iot-sensor-worker:step2` |
+| 레지스트리 | 이미지를 올려 두는 창고 | 연습: 내 컴퓨터의 `localhost:5001` / 진짜: **Docker Hub** `goungbast251` (public) / 선택: GitHub `ghcr.io/goungbast251` / AWS ECR (예정) |
+| 이미지 전체 이름 | `레지스트리/이름:태그` | `goungbast251/iot-sensor-worker:step2` (Docker Hub는 `docker.io/`를 생략) |
 | 태그 | 같은 이미지에 붙이는 이름표. 여러 개 붙일 수 있다 | `step2` (이 단계 최신) + `step2-<커밋 7자리>` (어느 코드로 만들었는지 고정). `latest`는 쓰지 않는다 |
 | 플랫폼 | 이미지가 어떤 CPU에서 도는지 | **`linux/amd64`** = EKS 노드(x86_64)용. 노트북이 ARM이어도 이 형식으로 만들어 올린다 |
 
@@ -1138,8 +1138,8 @@ bash docker/up.sh
 
 ```
 docker buildx build --platform linux/amd64 -f services/sensor-worker/Dockerfile \
-  -t ghcr.io/goungbast251/iot-sensor-worker:step2 \
-  -t ghcr.io/goungbast251/iot-sensor-worker:step2-$(git rev-parse --short HEAD) \
+  -t goungbast251/iot-sensor-worker:step2 \
+  -t goungbast251/iot-sensor-worker:step2-$(git rev-parse --short HEAD) \
   --push .
 ```
 
@@ -1158,7 +1158,7 @@ GitHub 계정 없이 먼저 연습한다. 레지스트리 프로그램도 이미
 docker run -d --name registry -p 5001:5000 registry:2.8.3
 ```
 
-긴 글자 한 줄(컨테이너 ID)이 나오면 된다. 이제 이미지 5개를 amd64로 만들어 올린다 (2~5분):
+긴 글자 한 줄(컨테이너 ID)이 나오면 된다. 이제 이미지 5개를 amd64로 만들어 올린다 (이미지가 커서 몇 분 걸린다):
 
 ```bash
 cd ~/iot-cloud/iot-app
@@ -1214,11 +1214,71 @@ docker run --rm --name verify --network iot-net --env-file docker/env.docker loc
 
 ![레지스트리 이미지로 자동 검증](images/runbook2/p-verify-reg.png)
 
-**16개 중 16개 통과**면 레지스트리에 올린 이미지가 그대로 동작한다는 뜻이다. → **완료 기준 14번** (연습)
+**16개 중 16개 통과**면 레지스트리에 올린 이미지가 그대로 동작한다는 뜻이다. (연습. Docker Hub로 하는 것은 7.4 ⑤)
 
-### 7.4 진짜 배포: GitHub 레지스트리(ghcr.io)에 올리기
+### 7.4 진짜 배포: Docker Hub에 올리기
 
-7.2 · 7.3과 같은 일을 인터넷의 레지스트리에 한다. GitHub 계정 `goungbast251`의 레지스트리 `ghcr.io/goungbast251`을 쓴다.
+7.2 · 7.3과 같은 일을 인터넷의 레지스트리 **Docker Hub**에 한다. 계정 `goungbast251`(https://hub.docker.com/repositories/goungbast251)을 쓴다. 이미지 전체 이름은 `goungbast251/iot-sensor-worker:step2`처럼 된다 (`docker.io/`가 앞에 생략된 것).
+
+> 이 절의 명령은 이 문서를 만든 환경에서 Docker Hub 계정에 로그인할 수 없어 **직접 실행해 보지 못했다.** 그래서 그림 대신 나와야 할 글자를 적었다. 올리는 · 확인하는 명령은 7.2 · 7.3과 같고 주소만 다르다.
+
+**① 액세스 토큰 만들기** (브라우저에서, 처음 한 번만)
+
+1. https://hub.docker.com 에 로그인
+2. 오른쪽 위 프로필 → **Account settings** → **Personal access tokens** → **Generate new token**
+3. 이름은 아무거나(예: `iot-laptop`), 권한(Access permissions)은 **Read & Write** → **Generate**
+4. 화면에 한 번만 보이는 토큰(`dckr_pat_`로 시작)을 복사해 둔다
+
+> 비밀번호 대신 토큰을 쓰는 이유: 토큰은 권한을 좁힐 수 있고, 잃어버리면 그 토큰만 지우면 된다.
+
+**② Docker가 Docker Hub에 로그인**:
+
+```bash
+docker login -u goungbast251
+```
+
+`Password:`가 나오면 ①의 토큰을 붙여 넣고 Enter (화면에 안 보이는 게 정상). 이렇게 나오면 성공:
+
+```
+Login Succeeded
+```
+
+(`WARNING! Your credentials are stored unencrypted ...` 한 줄이 함께 나올 수 있다. 내 컴퓨터에 로그인 정보를 저장했다는 안내다.)
+
+**③ 이미지 5개 올리기** — 이미지가 커서(5개 합쳐 압축 약 2.2GB) 인터넷 속도에 따라 10 ~ 30분 걸린다:
+
+```bash
+cd ~/iot-cloud/iot-app
+bash docker/push.sh goungbast251
+```
+
+7.2와 같은 화면이 나오고, 맨 아래 5줄이 모두 `goungbast251/iot-…:step2-<커밋>   linux/amd64 unknown/unknown`이면 성공. → **완료 기준 13번**
+
+**④ 확인**:
+
+```bash
+docker buildx imagetools inspect goungbast251/iot-sensor-worker:step2
+```
+
+`Platform:    linux/amd64` 줄이 있으면 된다. 브라우저에서 https://hub.docker.com/repositories/goungbast251 을 열면 저장소 5개(`iot-local`, `iot-sensor-worker`, `iot-dashboard-api`, `iot-simulator`, `iot-web`)와 태그 `step2` · `step2-<커밋>`이 보인다. 계정 기본 설정이 public이면 저장소도 **public**으로 만들어져, 다른 컴퓨터 · EC2 · Kubernetes가 로그인 없이 받을 수 있다.
+
+**⑤ (선택) Docker Hub 이미지로 띄우고 검증** — 7.3과 같은 순서. T2의 시뮬레이터가 켜져 있으면 먼저 `quit`:
+
+```bash
+cd ~/iot-cloud/iot-app
+bash docker/down.sh
+docker image rm $(docker images --format '{{.Repository}}:{{.Tag}}' | grep '^goungbast251/')
+IMAGE_PREFIX=goungbast251/ bash docker/up.sh
+docker run --rm --name verify --network iot-net --env-file docker/env.docker goungbast251/iot-simulator:step2 python -m sim.verify
+```
+
+`Downloaded newer image for goungbast251/...`가 보이고 맨 아래 **16개 중 16개 통과**면 Docker Hub의 이미지가 그대로 동작한다. → **완료 기준 14번**
+
+> **EKS(step4)에서는** 같은 이미지를 AWS의 레지스트리(ECR)에 올려 쓸 수도 있다. 명령은 `bash docker/push.sh <ECR 주소>`로 같다 (예정).
+
+### 7.5 (선택) GitHub 레지스트리(ghcr.io)에 올리기
+
+Docker Hub 대신 GitHub의 레지스트리를 쓰고 싶을 때만 한다. 계정 `goungbast251`의 `ghcr.io/goungbast251`을 쓴다.
 
 > 이 절의 명령은 이 문서를 만든 환경에서 GitHub 로그인을 할 수 없어 **직접 실행해 보지 못했다.** 그래서 그림 대신 나와야 할 글자를 적었다. 올리는 · 확인하는 명령 자체는 7.2 · 7.3과 같고 주소만 다르다.
 
@@ -1253,14 +1313,14 @@ gh auth token | docker login ghcr.io -u goungbast251 --password-stdin
 Login Succeeded
 ```
 
-**④ 이미지 5개 올리기** (2~5분, 7.2와 같은 화면에 주소만 `ghcr.io/goungbast251`):
+**④ 이미지 5개 올리기** (7.4와 같다. 주소만 `ghcr.io/goungbast251`):
 
 ```bash
 cd ~/iot-cloud/iot-app
-bash docker/push.sh
+bash docker/push.sh ghcr.io/goungbast251
 ```
 
-맨 아래 5줄이 모두 `ghcr.io/goungbast251/iot-…:step2-<커밋>   linux/amd64 unknown/unknown`이면 성공. → **완료 기준 13번**
+맨 아래 5줄이 모두 `ghcr.io/goungbast251/iot-…:step2-<커밋>   linux/amd64 unknown/unknown`이면 성공.
 
 **⑤ 확인**:
 
@@ -1270,7 +1330,7 @@ docker buildx imagetools inspect ghcr.io/goungbast251/iot-sensor-worker:step2
 
 `Platform:    linux/amd64` 줄이 있으면 된다. 브라우저에서 `https://github.com/goungbast251?tab=packages`를 열면 패키지 5개(`iot-local`, `iot-sensor-worker`, `iot-dashboard-api`, `iot-simulator`, `iot-web`)가 보인다.
 
-**⑥ (선택) ghcr.io 이미지로 띄우고 검증** — 7.3과 같은 순서:
+**⑥ ghcr.io 이미지로 띄우고 검증** — 7.3과 같은 순서:
 
 ```bash
 cd ~/iot-cloud/iot-app
@@ -1281,9 +1341,8 @@ docker run --rm --name verify --network iot-net --env-file docker/env.docker ghc
 ```
 
 > **공개 범위:** ghcr.io 패키지는 처음에 **비공개**다. 이 컴퓨터는 ③에서 로그인했으니 받을 수 있다. 다른 컴퓨터 · Kubernetes에서 받으려면 그쪽에서도 로그인(Kubernetes는 이미지 받기용 Secret)하거나, GitHub 패키지 설정에서 공개로 바꾼다.
-> **EKS(step4)에서는** 같은 이미지를 AWS의 레지스트리(ECR)에 올려 쓸 예정이다. 명령은 `bash docker/push.sh <ECR 주소>`로 같다 (예정).
 
-### 7.5 연습용 레지스트리 정리
+### 7.6 연습용 레지스트리 정리
 
 다 했으면 연습용 레지스트리를 지운다 (안의 이미지도 함께 사라진다):
 
@@ -1480,8 +1539,8 @@ docker logs --tail 20 sensor-worker
 
 | 메시지 | 원인 | 해결 |
 |---|---|---|
-| `unauthorized: authentication required` | ghcr.io에 로그인 안 함 | 7.4 ③ |
-| `denied: permission_denied` / `... does not match expected scopes` | 토큰에 올리기 권한이 없음 | 7.4 ② → ③ 다시 |
+| `unauthorized: authentication required` / `requested access to the resource is denied` | Docker Hub(또는 ghcr.io)에 로그인 안 함, 또는 계정 이름이 다름 | Docker Hub: 7.4 ② / ghcr.io: 7.5 ③ |
+| `insufficient scopes` / `denied: permission_denied` | 토큰에 올리기(Write) 권한이 없음 | Docker Hub: 7.4 ①에서 Read & Write 토큰을 새로 만들어 ② 다시 / ghcr.io: 7.5 ② → ③ |
 | `connect: connection refused` (`localhost:5001`) | 연습용 레지스트리가 꺼짐 | 7.2 첫 상자 (`docker run -d --name registry …`), 이미 있다고 나오면 `docker start registry` |
 | `fatal: not a git repository` | 레포 폴더 밖에서 실행 (태그에 넣을 커밋 번호를 못 읽음) | 상자 첫 줄 `cd ~/iot-cloud/iot-app`부터 |
 
@@ -1567,7 +1626,7 @@ docker logs --tail 20 sensor-worker
 | `docker exec tools python local/sqs_tool.py stats` | 대기 줄 · DLQ 건수 |
 | `docker exec tools python local/init_aws.py` | 대기 줄 · 장부 다시 만들기 |
 | `docker exec bridge cat out/iot-rule-errors.jsonl` | 브리지가 걸러 낸 메시지 |
-| `bash docker/push.sh` | 이미지 5개를 linux/amd64로 ghcr.io에 올리기 (태그 step2 · step2-커밋) |
+| `bash docker/push.sh goungbast251` | 이미지 5개를 linux/amd64로 Docker Hub에 올리기 (태그 step2 · step2-커밋) |
 | `docker buildx imagetools inspect 이미지` | 레지스트리에 올라간 이미지의 플랫폼 확인 |
 | `curl -s localhost:8081/metrics \| grep _total` | worker 숫자 |
 

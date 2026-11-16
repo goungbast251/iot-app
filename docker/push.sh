@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # 이미지 5개를 linux/amd64로 빌드해 레지스트리에 push (태그 2개: step2, step2-<커밋>)
 # 레포 맨 위에서:
-#   bash docker/push.sh                          # 기본: ghcr.io/goungbast251
+#   bash docker/push.sh                          # 기본: Docker Hub goungbast251 (= docker.io/goungbast251)
 #   bash docker/push.sh localhost:5001           # 연습용 로컬 레지스트리
-# 먼저 docker login 이 되어 있어야 한다 (ghcr.io: docs/step2-runbook.md 7장)
+#   bash docker/push.sh ghcr.io/goungbast251     # GitHub 레지스트리
+# 먼저 docker login 이 되어 있어야 한다 (docs/step2-runbook.md 7장)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-REG="${1:-ghcr.io/goungbast251}"
+REG="${1:-goungbast251}"
 PLATFORM="${PLATFORM:-linux/amd64}"           # EKS 노드(x86_64)에서 돌 수 있게
 TAG="step2-$(git rev-parse --short HEAD)"      # 어느 커밋으로 만든 이미지인지
 

@@ -26,7 +26,7 @@ bash docker/build.sh   # 이미지 5개
 bash docker/up.sh      # 컨테이너 9개 + 큐 · 테이블 생성
 docker run -it --rm --name simulator --network iot-net --env-file docker/env.docker iot-simulator:step2
 bash docker/down.sh    # 모두 지우기
-bash docker/push.sh    # 레지스트리(ghcr.io)에 linux/amd64로 올리기 (태그 step2 · step2-커밋)
+bash docker/push.sh    # Docker Hub(goungbast251)에 linux/amd64로 올리기 (태그 step2 · step2-커밋)
 ```
 
 | 폴더 | 내용 |
