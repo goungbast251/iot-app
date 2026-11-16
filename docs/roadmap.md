@@ -9,8 +9,8 @@
 | step1 | 로컬 직접 실행 (이미지 · 컨테이너 없음) | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [안내서](step1-runbook.md) | 완료 (11/16) |
 | step2 | Docker 이미지 · 컨테이너 (`docker run`, compose 없음), 2.1 ~ 2.4 작업은 하지 않은 기본 형태 | Dockerfile 5개(줄별 설명), 최소 `.dockerignore`(비밀 정보 등), HEALTHCHECK, 레지스트리 push(linux/amd64), [안내서](step2-runbook.md) | 완료 (11/16) |
 | **step2.1** | root가 아닌 사용자로 실행 | 컨테이너 안의 실행 사용자 확인 결과, [안내서 1장](step2x-runbook.md#1-step21-root가-아닌-사용자로-실행), [보고서 1장](step2x-report.md#1-step21-root가-아닌-사용자로-실행) | 완료 (11/16) |
-| **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계 | 다음 |
-| **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표 | |
+| **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계, [안내서 2장](step2x-runbook.md#2-step22-이미지-빌드-속도-최적화), [보고서 2장](step2x-report.md#2-step22-이미지-빌드-속도-최적화) | 완료 (11/16) |
+| **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표 | 다음 |
 | **step2.4** | Compose로 APP · DB 함께 실행 | `compose.yaml`과 실행 결과 | |
 | step3 | EC2 위 Kubernetes (EKS 아님), 실제 IoT Core · SQS · DynamoDB · SNS | 매니페스트(Kustomize), 같은 시나리오 통과 | 11/19 이후 (EC2는 11/18부터) |
 | step4 | AWS 전체 (EKS Auto Mode, KEDA, ALB) | 최종 아키텍처 | |
@@ -29,16 +29,17 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 - 안내서는 지금처럼 비전공자가 명령을 복사해 붙여 넣기만 하면 같은 결과가 나오게 쓰고, 실제 화면 그림을 넣는다.
 - 공개 이미지 4개(mosquitto · dynamodb-local · elasticmq · moto)는 고치지 않는다. 실행 사용자 확인 결과만 함께 기록한다.
 
-### step2.2 시작 체크리스트 (새 세션에서 이어서 할 때)
+### step2.3 시작 체크리스트 (새 세션에서 이어서 할 때)
 
 | 항목 | 내용 |
 |---|---|
-| 지금 상태 | step2.1 완료 (11/16). 이미지 `:step2`(기준선) · `:step2.1` 각 5개. 우리 이미지 모두 비루트(Python UID 10001, web UID 1000 · 컨테이너 포트 8080), healthy, 자동 검증 16/16, 자동 테스트 71개 |
-| step2.1 결과 | [보고서 1장](step2x-report.md#1-step21-root가-아닌-사용자로-실행), [안내서 1장](step2x-runbook.md#1-step21-root가-아닌-사용자로-실행). 쓰기 폴더는 `/app/out`(local · simulator)과 web `node_modules/.vite-temp` 두 종류뿐 |
-| 스크립트 | `build.sh` `TAG` 변수(기본 `step2.1`), `up.sh` `IMAGE_TAG`(기본 `step2.1`, `step2`면 web `8080:80`), `push.sh` `STAGE`(기본 `step2.1`), `check-users.sh`(실행 사용자 표). 2.2에서 기본값을 `step2.2`로 올린다 |
-| 2.2에서 할 것 | `docker/measure.sh` 새로 만들기 → 개선 전(= `:step2.1` Dockerfile) 시간을 먼저 같은 컴퓨터에서 잼 → 명령 순서(①) → 캐시 마운트(②) 순서로 적용하며 (a)~(d) 측정. 2.1의 `useradd` · `USER` 줄은 순서 변경 대상에 포함 (설치 앞으로 옮길지 결정) |
-| 주의 | web은 `RUN mkdir .../node_modules/.vite-temp`가 `npm ci` 뒤에 있어야 한다 (node_modules가 생긴 다음). 캐시 마운트는 root로 실행되는 `RUN`에서 쓰므로 `USER` 줄 위에 둔다 |
-| 작업 환경 주의 | Claude 작업 환경(샌드박스)에서는 프록시 인증서 때문에 바탕 이미지를 같은 이름의 인증서 추가판으로 덮어 써서 빌드한다 (빌드 시간 측정값도 작업 환경 기준임을 표기) → 거기서 만든 이미지는 외부 레지스트리에 올리지 않는다. Docker Hub(`goungbast251`) push는 사용자가 노트북에서 |
+| 지금 상태 | step2.2 완료 (11/16). 이미지 `:step2` · `:step2.1` · `:step2.2` 각 5개. Dockerfile은 부품 목록 → 설치(캐시 마운트) → 소스 순서, 비루트 유지, healthy, 자동 검증 16/16, 자동 테스트 71개 |
+| step2.2 결과 | [보고서 2장](step2x-report.md#2-step22-이미지-빌드-속도-최적화), [안내서 2장](step2x-runbook.md#2-step22-이미지-빌드-속도-최적화). 소스 한 줄 재빌드 합계 51.2초 → 3.2초, 부품 목록 재빌드 49.7초 → 36.4초. 크기 `:step2.2` = 1.62 ~ 1.73GB (pip · npm 보관함이 빠져 조금 작아짐) |
+| 커밋 | step2.1 `93506dc` → step2.2 ① 명령 순서 `8f927b7` → ② 캐시 마운트 `2195871` (+ 문서 커밋). 2.3의 "개선 전"은 main의 step2.2 Dockerfile |
+| 스크립트 | `build.sh` `TAG`(기본 `step2.2`), `up.sh` `IMAGE_TAG`(기본 `step2.2`), `push.sh` `STAGE`(기본 `step2.2`), `check-users.sh`, `measure.sh [폴더] [이름]`(시간 4경우 + 크기 열, 결과 `out/measure/<이름>/`). 2.3에서 기본값을 `step2.3`으로 올린다 |
+| 2.3에서 할 것 | 방법 ①②③을 하나씩 적용하며 크기 · 빌드 시간 측정 (`measure.sh`의 크기 열 + `docker images`). 2.2의 순서와 캐시 마운트는 유지 (멀티 스테이지 1단계에 그대로) |
+| 주의 | web을 nginx(`nginxinc/nginx-unprivileged:1.27-alpine`, UID 101, 8080)로 바꾸면 Vite 미리보기 · `.vite-temp` 줄이 사라지고, `/api` 프록시는 `services/web/nginx.conf`가 맡는다 (API_URL 처리 확인). HEALTHCHECK가 `node`를 쓰고 있으므로 nginx 이미지용으로 바꿔야 한다. alpine으로 바꾸면 `useradd`가 없다(`adduser -D -u 10001`) |
+| 작업 환경 주의 | Claude 작업 환경에서는 바탕 이미지를 같은 이름의 인증서 추가판(`PIP_CERT` · `NODE_EXTRA_CA_CERTS` 포함)으로 덮어 써서 빌드하고, `BUILD_OPTS="--network host --build-arg HTTPS_PROXY=$HTTPS_PROXY"`로 프록시를 통과시킨다. 거기서 만든 이미지는 외부 레지스트리에 올리지 않는다. Docker Hub(`goungbast251`) push는 사용자가 노트북에서 |
 | 커밋 | `main`에 바로 커밋 · push. 단계별 작업은 그 단계에서만 |
 
 ### step2.1 root가 아닌 사용자로 실행
@@ -63,6 +64,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 | 측정 경우 | (a) 처음 빌드(캐시 비움) (b) 아무것도 안 바꾸고 다시 빌드 (c) **소스 한 줄만 바꾸고** 다시 빌드 (d) 부품 목록(requirements)만 바꾸고 다시 빌드 |
 | 자료에 남길 것 | **개선 전후 빌드 시간 비교표** (이미지 5개 × 경우 a~d × 전/후 ①/후 ①+②), **소스만 바꾼 재빌드에서 재사용된 단계**(빌드 로그의 `CACHED` 줄 전후 비교) |
 | 완료 기준 | (c)에서 `pip install` · `npm ci` 단계가 `CACHED`, 시간이 개선 전보다 짧음, 자동 검증 16/16 |
+| 결과 (11/16) | **완료.** (c) 소스 한 줄 재빌드 합계 51.2초 → 3.2초, (d) 부품 목록 49.7초 → 36.4초 (3회 중앙값, 작업 환경). (c)에서 설치 단계 `CACHED`, (d)에서 pip 내려받기 0건. 자동 검증 16/16 |
 
 ### step2.3 이미지 크기 최적화
 
@@ -105,7 +107,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 | `docs/step2x-runbook.md` (새로) | 2.1 ~ 2.4 따라 하기: 명령 복사 · 붙여 넣기 + 실제 화면 그림 + 확인 방법 |
 | `docs/step2x-report.md` (새로) | 자료: 실행 사용자 확인 결과, 비교표(빌드 시간 · 크기), 재사용된 단계, `compose.yaml`과 실행 결과 |
 | `docs/step2-runbook.md` | **고치지 않는다** (step2 기준 문서). 커밋 `87293bb`가 이 안내서와 맞는 코드다 |
-| `docker/measure.sh` (새로) | 비교표 숫자를 다시 재는 스크립트 |
+| `docker/measure.sh` | 빌드 시간 비교표를 다시 재는 스크립트 (step2.2에서 만듦). 2.3에서 크기 열을 비교에 씀 |
 
 ## 3. step3 · step4 (요약)
 

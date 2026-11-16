@@ -11,7 +11,7 @@
 | 단계 | 결과 | 날짜 |
 |---|---|---|
 | step2.1 | 우리 이미지 5개 모두 비루트 (Python 4개 UID 10001, web UID 1000), healthy, 자동 검증 16/16, 자동 테스트 71개 통과 | 2026-11-16 |
-| step2.2 | | |
+| step2.2 | 소스 한 줄 고친 재빌드 51.2초 → 3.2초 (-94%), 부품 목록 바꾼 재빌드 49.7초 → 36.4초 (-27%) (이미지 5개 합계, 작업 환경). 설치 단계 `CACHED`, 자동 검증 16/16 | 2026-11-16 |
 | step2.3 | | |
 | step2.4 | | |
 
@@ -128,7 +128,147 @@ simulator는 `up.sh`가 띄우지 않으므로 따로 띄워 같은 방법으로
 
 ## 2. step2.2 이미지 빌드 속도 최적화
 
-(step2.2에서 채운다)
+### 2.1 요약
+
+- step2.1까지는 `소스 전체 COPY` → `pip install`(web은 `npm ci`) 순서라 **코드 한 줄만 고쳐도 부품 설치를 처음부터** 다시 했다.
+- ① **명령 순서**: 부품 목록 파일만 먼저 복사 → 설치 → 소스 복사. 바뀔 일이 없는 `useradd` · 폴더 만들기는 맨 위로.
+- ② **빌드 캐시 마운트**: 설치 줄에 `RUN --mount=type=cache,target=/root/.cache/pip`(npm은 `/root/.npm`).
+- 결과 (이미지 5개 합계, 3회 중앙값): **소스 한 줄 고친 재빌드 51.2초 → 3.2초 (-94%)**, **부품 목록 바꾼 재빌드 49.7초 → 36.4초 (-27%)**. 처음 빌드 · 변경 없음은 거의 같다.
+- 소스만 바꾼 재빌드에서 `pip install` · `npm ci` 단계가 **`CACHED`**. 부품 목록을 바꾼 재빌드에서 pip는 부품 파일을 **하나도 내려받지 않았다** (dashboard-api 56개 모두 보관함에서).
+- 덤: 내려받기 보관함이 이미지 밖으로 나가 이미지가 조금 작아졌다 (dashboard-api 1.79GB → 1.73GB).
+- 기능은 그대로: 비루트 유지, healthy, 자동 검증 **16/16**, 자동 테스트 **71개** 통과.
+
+### 2.2 측정 방법
+
+| 항목 | 내용 |
+|---|---|
+| 스크립트 | `docker/measure.sh [레포 폴더] [이름]`. 이미지마다 (a) → (b) → (c) → (d) 순서로 빌드하고 `date`로 앞뒤 시각을 재서 뺀다 |
+| (a) 처음 | `docker builder prune -af`로 빌드 캐시(캐시 마운트 포함)를 모두 지운 뒤 빌드. 바탕 이미지는 미리 받아 둔 것을 쓴다 (내려받기 시간 제외) |
+| (b) 변경 없음 | 그대로 다시 빌드 |
+| (c) 소스 한 줄 | 소스 파일 끝에 주석 한 줄 추가 (`rule_bridge.py`, worker · api `app/main.py`, `sim/__main__.py`, web `src/App.jsx`) |
+| (d) 부품 목록 | 부품 목록 파일 끝에 주석 한 줄 추가 (web은 `package.json`의 `version` 값). Docker는 파일 내용이 바뀌었는지만 보므로 부품을 실제로 추가한 것과 같게 취급한다 |
+| 비교 대상 | **전** = step2.1 Dockerfile (커밋 `93506dc`), **①** = 명령 순서만 (커밋 `8f927b7`), **①+②** = 명령 순서 + 캐시 마운트 (커밋 `2195871`, 지금 main). `git worktree`로 옆 폴더에 꺼내 같은 스크립트로 잼 |
+| 횟수 | 경우마다 **3회**(전 · ① · ①+② 번갈아), 표는 중앙값 |
+| 컴퓨터 | Claude 작업 환경 (Linux, CPU 2개, 메모리 7GB, Docker Engine 29.9.3, BuildKit), 2026-11-16 16:10 ~ 16:40 |
+
+> 작업 환경은 PyPI · npm 내려받기가 빠르다. 노트북(WSL 2)에서는 내려받기가 느린 만큼 (a) · (d)가 더 오래 걸리고 ②의 효과가 더 커진다. 노트북에서 다시 재는 방법은 [안내서 2.4 ~ 2.5](step2x-runbook.md#24-개선-전-빌드-시간-재기).
+
+### 2.3 개선 전후 빌드 시간 비교표
+
+단위: 초 (3회 중앙값). 굵은 글씨는 개선 전보다 확실히 짧아진 칸.
+
+| 이미지 | (a) 처음<br>전 / ① / ①+② | (b) 변경 없음<br>전 / ① / ①+② | (c) 소스 한 줄<br>전 / ① / ①+② | (d) 부품 목록<br>전 / ① / ①+② |
+|---|---|---|---|---|
+| iot-local | 18.2 / 17.8 / 17.2 | 0.3 / 0.3 / 0.4 | 10.1 / **0.5** / **0.5** | 9.5 / 9.0 / **7.1** |
+| iot-sensor-worker | 19.1 / 18.8 / 18.5 | 0.3 / 0.3 / 0.3 | 10.4 / **0.5** / **0.5** | 11.3 / 10.2 / **7.4** |
+| iot-dashboard-api | 26.4 / 26.5 / 23.6 | 0.3 / 0.3 / 0.3 | 17.9 / **0.5** / **0.5** | 16.4 / 18.3 / **11.4** |
+| iot-simulator | 13.5 / 13.5 / 13.4 | 0.3 / 0.3 / 0.3 | 4.8 / **0.4** / **0.4** | 4.5 / 4.9 / **3.2** |
+| iot-web | 16.3 / 16.7 / 15.2 | 0.3 / 0.5 / 0.4 | 8.0 / **1.3** / **1.3** | 8.0 / 8.5 / **7.3** |
+| **합계** | 93.5 / 93.3 / 87.9 | 1.5 / 1.7 / 1.7 | **51.2 / 3.2 / 3.2 (-94%)** | **49.7 / 50.9 / 36.4 (-27%)** |
+
+읽는 법:
+
+| 경우 | 결과 | 이유 |
+|---|---|---|
+| (a) 처음 | 거의 같음 | 캐시가 없으니 모든 줄을 실행한다. ①+②가 조금 짧은 것은 pip · npm 보관함을 이미지 층으로 저장하지 않아서(층이 작아 저장이 빠름) |
+| (b) 변경 없음 | 모두 0.3 ~ 0.5초 | 모든 줄 `CACHED`. step2.1도 이미 빨랐다 |
+| (c) 소스 한 줄 | **①부터 0.4 ~ 1.3초** | 설치 줄이 소스 복사보다 위로 가서 `CACHED`. 다시 하는 것은 마지막 `COPY`(web은 `COPY` + `npm run build`)뿐. ②는 (c)에 영향 없음 |
+| (d) 부품 목록 | **①만으로는 그대로, ②에서 -27%** | 목록이 바뀌면 설치 줄은 다시 해야 한다(①로 못 막음). ②가 있으면 내려받은 부품 파일을 보관함에서 꺼내 쓴다. 남은 시간은 설치(압축 풀기 · 복사)와 층 저장 |
+
+확인용 1회 측정(①+②, 16:51, 위 표와 별도)도 같은 경향이었다: (c) 0.5 · 0.5 · 0.5 · 0.5 · 1.6초, (d) 5.8 · 6.5 · 11.3 · 3.5 · 6.4초.
+
+![개선 전 측정](images/runbook2x/s-measure-before.png)
+![개선 후 측정](images/runbook2x/s-measure-after.png)
+
+### 2.4 소스만 바꾼 재빌드에서 재사용된 단계
+
+(c) 빌드 기록(`--progress=plain`)의 줄별 결과. `CACHED` = 저장해 둔 결과를 다시 씀, `다시` = 실행함. FROM은 빼고 셌다.
+
+| 이미지 | 전 (step2.1) | ①+② (step2.2) |
+|---|---|---|
+| iot-local | **1/6**: WORKDIR만 CACHED. `COPY local/` → `COPY thresholds.json` → `pip install` → `useradd` → `mkdir /app/out` 다시 | **6/7**: WORKDIR · useradd · mkdir · `COPY requirements-bridge.txt` · `pip install` · `COPY thresholds.json` CACHED, `COPY local/`만 다시 |
+| iot-sensor-worker | **1/5**: `COPY 소스` · `COPY schema` · `pip install` · `useradd` 다시 | **5/6**: `COPY requirements.txt` · `pip install` · `COPY schema` 등 CACHED, `COPY 소스`만 다시 |
+| iot-dashboard-api | **1/4**: `COPY 소스` · `pip install` · `useradd` 다시 | **4/5**: `COPY requirements.txt` · `pip install` 등 CACHED, `COPY 소스`만 다시 |
+| iot-simulator | **1/5**: `COPY 소스` · `pip install` · `useradd` · `mkdir` 다시 | **5/6**: `pip install` 등 CACHED, `COPY 소스`만 다시 |
+| iot-web | **1/4**: `COPY 소스` · `npm ci && npm run build` · `mkdir .vite-temp` 다시 | **4/6**: `COPY package*.json` · `npm ci` · `mkdir .vite-temp` CACHED, `COPY 소스` · `npm run build` 다시 |
+
+dashboard-api 기록 원문 (전 → 후):
+
+![개선 전 (c) 기록](images/runbook2x/s-cached-before.png)
+![개선 후 (c) 기록](images/runbook2x/s-cached-after.png)
+
+개선 전에는 (c)에서 `pip install` 줄이 10.9초, 그 결과 층 저장이 4.2초 걸렸다. 개선 후에는 마지막 `COPY` 0.1초, 저장 0.1초.
+
+### 2.5 부품 목록을 바꾼 재빌드에서 내려받기
+
+(d) 빌드 기록에서 pip가 인터넷에서 받은 파일(`Downloading`)과 보관함에서 꺼낸 파일(`Using cached`) 수:
+
+| 이미지 | ① (캐시 마운트 없음) 내려받음 / 보관함 | ①+② 내려받음 / 보관함 |
+|---|---|---|
+| iot-local | 16 / 0 | **0 / 16** |
+| iot-sensor-worker | 28 / 0 | **0 / 28** |
+| iot-dashboard-api | 56 / 0 | **0 / 56** |
+| iot-simulator | 4 / 0 | **0 / 4** |
+| iot-web (`npm ci`) | 2.8초 | **1.5초** (npm 보관함 사용) |
+
+![pip 보관함](images/runbook2x/s-pipcache.png)
+
+### 2.6 바꾼 것
+
+| 파일 | 변경 |
+|---|---|
+| `local/Dockerfile` | useradd · `/app/out`을 위로, `COPY local/requirements-bridge.txt` → `pip install`(캐시 마운트) → `COPY thresholds.json` → `COPY local/` |
+| `local/requirements-bridge.txt` | 새로 만듦. step2.1 Dockerfile 안에 적혀 있던 `boto3>=1.34`, `paho-mqtt>=2.1,<3`을 파일로 (moto 제외는 그대로) |
+| `services/sensor-worker/Dockerfile` | ENV · EXPOSE · useradd를 위로, `COPY requirements.txt` → `pip install`(캐시 마운트) → `COPY schema/` → `COPY 소스` |
+| `services/dashboard-api/Dockerfile` | 같은 방식 |
+| `simulator/Dockerfile` | 같은 방식 (`/app/out`도 위로) |
+| `services/web/Dockerfile` | `COPY package.json package-lock.json` → `npm ci`(캐시 마운트 `/root/.npm`) → `mkdir .vite-temp` → `COPY 소스` → `npm run build` |
+| `docker/measure.sh` | 새로 만듦 (2.2의 측정 방법) |
+| `docker/build.sh` · `up.sh` · `push.sh` | 기본 태그 `step2.2` |
+
+바꾸지 않은 것: 앱 코드, 바탕 이미지 · 한 단계 구조 · `.dockerignore`(step2.3), compose(step2.4). 실행 사용자(`USER 10001` / `USER 1000`)는 그대로이고 줄 위치만 옮겼다.
+
+### 2.7 진행 중 발견한 것
+
+| 발견 | 원인 | 처리 |
+|---|---|---|
+| 캐시 마운트를 쓰면 빌드 기록이 `[4/6]` 대신 `[stage-0 4/6]` | `--mount`를 쓰면 BuildKit이 단계 이름(`stage-0`)을 붙인다 | `measure.sh`의 CACHED 세기가 두 모양을 모두 읽게 고침. 안내서에 한 줄 설명 |
+| `iot-local`은 설치 목록이 Dockerfile 안에 있었다 | step2에서 moto를 빼려고 `pip install "boto3..." "paho-mqtt..."`로 적었다 | 목록 파일 `requirements-bridge.txt`로 뺌. 이게 있어야 "목록만 먼저 복사"가 된다 |
+| 이미지가 조금 작아짐 | step2.1까지는 pip · npm이 내려받은 파일 보관함이 설치 층 안에 남았다 (`/root/.cache/pip` 33MB, `/root/.npm` 28MB). 캐시 마운트는 이미지 밖이다 | 2.8 표에 기록. 크기 줄이기 본 작업은 step2.3 |
+| ① 단독으로 (d)는 오히려 조금 느린 칸이 있다 (dashboard-api 16.4 → 18.3) | 같은 일을 하므로 차이는 내려받기 속도의 흔들림 범위 (3회 값 16.7 ~ 19.1) | 그대로 기록. ①은 (c)를 위한 것 |
+
+### 2.8 크기 (덤)
+
+| 이미지 | `:step2.1` (바이트) | `:step2.2` (바이트) | 차이 | 설치 층 (`docker history`) |
+|---|---|---|---|---|
+| iot-local | 1,709,419,748 | 1,672,313,787 | -37.1MB | |
+| iot-sensor-worker | 1,717,251,717 | 1,677,099,548 | -40.2MB | |
+| iot-dashboard-api | 1,794,052,920 | 1,729,474,561 | -64.6MB | pip 층 126MB → 92MB |
+| iot-simulator | 1,623,792,327 | 1,621,584,154 | -2.2MB | (부품 4개뿐) |
+| iot-web | 1,791,764,009 | 1,734,446,355 | -57.3MB | npm ci 층 108MB → 79MB |
+
+(`docker image inspect --format '{{.Size}}'` 값, 작업 환경. 숫자는 `docker images`에 나오는 크기와 같은 기준이다.)
+
+### 2.9 검증
+
+| 확인 | 결과 |
+|---|---|
+| `bash docker/build.sh` | `:step2.2` 5개 (1.62 ~ 1.73GB) |
+| `docker ps` | web · dashboard-api · sensor-worker **(healthy)**, web `0.0.0.0:8080->8080/tcp` |
+| `bash docker/check-users.sh` | 우리 이미지 그대로 비루트: Python `app(10001)`, web `node(1000)`, 1번 프로세스도 같음 |
+| 화면 `http://localhost:8080` | 센서 6개 모두 정상, 그래프 갱신 |
+| 시나리오 자동 검증 `python -m sim.verify` (`iot-simulator:step2.2`) | **16개 중 16개 통과** |
+| 자동 테스트 `bash docker/test.sh` | local 8 · simulator 28 · sensor-worker 24 · dashboard-api 11 = **71 통과** |
+
+![컨테이너](images/runbook2x/s-ps.png)
+![대시보드](images/runbook2x/s-web.png)
+![자동 검증](images/runbook2x/s-verify.png)
+
+### 2.10 다음 단계와의 연결
+
+- step2.3 멀티 스테이지에서도 순서는 그대로 쓴다: 1단계에서 `COPY requirements.txt` → `pip install`(캐시 마운트) → 2단계로 가상환경만 복사.
+- `.dockerignore`를 넓히면(2.3) 소스 `COPY`에 테스트 · 문서가 빠져, 문서만 고쳤을 때도 `COPY`가 `CACHED`가 된다.
+- step3 이후 이미지를 다른 컴퓨터(EC2 등)에서 빌드하면 캐시 마운트 보관함은 그 컴퓨터에 새로 생긴다. 이미지에는 들어가지 않으므로 레지스트리 push 크기에는 영향 없다.
 
 ## 3. step2.3 이미지 크기 최적화
 

@@ -82,8 +82,10 @@ for row in "${IMAGES[@]}"; do
   echo "  (d) 부품 목록   ${d}초  ($lst)"
   # (c) 빌드 기록에서 다시 쓴 단계(CACHED) 수 / 전체 단계 수 (FROM 줄은 빼고 센다)
   read -r cached steps < <(awk '
-    /^#[0-9]+ \[ *[0-9]+\/[0-9]+\]/ { id = substr($1, 2); l = $0; sub(/^#[0-9]+ \[ */, "", l)
-      if (l + 0 >= 2 && !(id in st)) { st[id] = 1; total++ } }
+    /^#[0-9]+ \[[^]]*[0-9]+\/[0-9]+\]/ {   # 예: "#8 [4/6] RUN ...", 캐시 마운트를 쓰면 "#8 [stage-0 4/6] RUN ..."
+      id = substr($1, 2); l = $0; sub(/^#[0-9]+ \[/, "", l); sub(/\].*/, "", l)
+      k = split(l, w, " "); split(w[k], nm, "/")
+      if (nm[1] + 0 >= 2 && !(id in st)) { st[id] = 1; total++ } }
     / CACHED$/ { if (substr($1, 2) in st) c++ }
     END { print c + 0, total + 0 }' "$OUT/logs/$img-c.log")
   size=$(docker image inspect "$img:measure-$NAME" --format '{{.Size}}' | awk '{ printf "%.2fGB", $1 / 1e9 }')
@@ -92,5 +94,7 @@ done
 
 echo
 echo "== 결과 ($NAME, $(hostname), $(date '+%Y-%m-%d %H:%M'))  단위: 초"
-awk -F'\t' '{ printf "%-18s %9s %14s %15s %14s %16s %8s\n", $1, $2, $3, $4, $5, $6, $7 }' "$TSV"
+echo "(a) 처음  (b) 변경 없음  (c) 소스 한 줄  (d) 부품 목록  CACHED(c) = (c)에서 다시 쓴 단계 / 전체 단계(FROM 빼고)"
+echo "이미지                (a)    (b)    (c)    (d)  CACHED(c)     크기"
+awk -F'\t' 'NR > 1 { printf "%-18s %6s %6s %6s %6s %10s %8s\n", $1, $2, $3, $4, $5, $6, $7 }' "$TSV"
 echo "빌드 기록: $OUT/logs/"

@@ -5,8 +5,8 @@ step2에서 만든 "가장 기본 형태" 이미지를 네 번에 나눠 고친�
 | 단계 | 고치는 것 | 이 문서 | 상태 |
 |---|---|---|---|
 | step2.1 | root가 아닌 사용자로 실행 | [1장](#1-step21-root가-아닌-사용자로-실행) | 완료 (11/16) |
-| step2.2 | 이미지 빌드 속도 (명령 순서 · 빌드 캐시) | 2장 | 다음 |
-| step2.3 | 이미지 크기 (멀티 스테이지 · 바탕 이미지 · 빌드 재료 빼기) | 3장 | |
+| step2.2 | 이미지 빌드 속도 (명령 순서 · 빌드 캐시) | [2장](#2-step22-이미지-빌드-속도-최적화) | 완료 (11/16) |
+| step2.3 | 이미지 크기 (멀티 스테이지 · 바탕 이미지 · 빌드 재료 빼기) | 3장 | 다음 |
 | step2.4 | Compose로 앱 · DB 함께 실행 | 4장 | |
 
 - 회색 상자 안의 명령을 **복사해서 붙여 넣고 Enter**만 누르면 된다. 고쳐 쓸 곳은 없다.
@@ -38,6 +38,19 @@ step2에서 만든 "가장 기본 형태" 이미지를 네 번에 나눠 고친�
   - [1.10 자동 검증 (시나리오 16개)](#110-자동-검증-시나리오-16개)
   - [1.11 끄기](#111-끄기)
   - [1.12 문제 해결](#112-문제-해결)
+- [2. step2.2 이미지 빌드 속도 최적화](#2-step22-이미지-빌드-속도-최적화)
+  - [2.1 왜 하나](#21-왜-하나)
+  - [2.2 무엇이 바뀌었나](#22-무엇이-바뀌었나)
+  - [2.3 코드 받기](#23-코드-받기)
+  - [2.4 개선 전 빌드 시간 재기](#24-개선-전-빌드-시간-재기)
+  - [2.5 개선 후 빌드 시간 재기](#25-개선-후-빌드-시간-재기)
+  - [2.6 소스만 바꿨을 때 다시 쓴 단계 보기](#26-소스만-바꿨을-때-다시-쓴-단계-보기)
+  - [2.7 부품 목록이 바뀌었을 때 내려받기를 건너뛰는지 보기](#27-부품-목록이-바뀌었을-때-내려받기를-건너뛰는지-보기)
+  - [2.8 이미지 만들기](#28-이미지-만들기)
+  - [2.9 띄우기 · 확인](#29-띄우기--확인)
+  - [2.10 자동 검증 (시나리오 16개)](#210-자동-검증-시나리오-16개)
+  - [2.11 끄기 · 정리](#211-끄기--정리)
+  - [2.12 문제 해결](#212-문제-해결)
 
 ---
 
@@ -51,14 +64,16 @@ step2에서 만든 "가장 기본 형태" 이미지를 네 번에 나눠 고친�
 |---|---|---|
 | `iot-*:step2` | step2 | 기준선. root로 실행, web 컨테이너 포트 80 |
 | `iot-*:step2.1` | step2.1 | 이 문서 1장 |
+| `iot-*:step2.2` | step2.2 | 이 문서 2장 |
+| `iot-*:measure-<이름>` | step2.2 측정 | `docker/measure.sh`가 만듦. 측정이 끝나면 지워도 됨 |
 
 스크립트는 기본으로 **지금 단계 태그**를 쓴다. 다른 태그로 하려면 변수를 붙인다.
 
 | 스크립트 | 기본 | 다른 태그로 |
 |---|---|---|
-| `docker/build.sh` | `:step2.1`로 만듦 | `TAG=이름 bash docker/build.sh` |
-| `docker/up.sh` | `:step2.1`로 띄움 | `IMAGE_TAG=step2 bash docker/up.sh` (step2와 비교할 때) |
-| `docker/push.sh` | 태그 `step2.1` · `step2.1-<커밋>`으로 올림 | `STAGE=이름 bash docker/push.sh` |
+| `docker/build.sh` | `:step2.2`로 만듦 | `TAG=이름 bash docker/build.sh` |
+| `docker/up.sh` | `:step2.2`로 띄움 | `IMAGE_TAG=step2.1 bash docker/up.sh` (앞 단계와 비교할 때) |
+| `docker/push.sh` | 태그 `step2.2` · `step2.2-<커밋>`으로 올림 | `STAGE=이름 bash docker/push.sh` |
 
 ### 0.2 step2가 켜져 있으면 먼저 끈다
 
@@ -72,6 +87,8 @@ bash docker/down.sh
 ---
 
 ## 1. step2.1 root가 아닌 사용자로 실행
+
+> **step2.2 이후에 1장을 다시 따라 할 때:** main의 스크립트 기본 태그가 `step2.2`로 바뀌었다. 1장은 step2.1 커밋에서 한다: `git switch --detach 93506dc` (그 커밋의 스크립트는 기본 태그가 `step2.1`), 끝나면 `git switch main`. 1.3의 `git switch main` · `git pull` 대신 이 명령을 쓴다.
 
 ### 1.1 왜 하나
 
@@ -326,7 +343,283 @@ step2(또는 1.4 비교용)가 아직 켜져 있다. `bash docker/down.sh` 후 �
 
 ## 2. step2.2 이미지 빌드 속도 최적화
 
-(step2.2에서 채운다)
+### 2.1 왜 하나
+
+Docker는 Dockerfile을 **위에서부터 한 줄씩** 실행하고, 줄마다 결과를 저장해 둔다 (빌드 캐시). 다음 빌드 때 어떤 줄의 재료(명령 · 복사할 파일 내용)가 지난번과 같으면 실행하지 않고 저장해 둔 결과를 쓴다. 빌드 기록에 **`CACHED`** 라고 나온다.
+
+규칙은 하나다: **어떤 줄이 바뀌면, 그 줄과 그 아래는 모두 다시 실행한다.**
+
+step2.1까지는 `소스 전체 복사` → `부품 설치` 순서였다. 그래서 코드 한 줄만 고쳐도 복사가 바뀌고, 그 아래 **부품 설치(가장 오래 걸리는 줄)를 처음부터 다시** 했다.
+
+![명령 순서에 따라 다시 실행되는 줄](images/runbook2x/s-layers.png)
+
+비유: 가방을 쌀 때 **매일 바뀌는 도시락을 맨 아래**에 넣으면, 도시락을 바꿀 때마다 가방을 다 꺼내야 한다. 잘 안 바뀌는 것(책)을 아래, 매일 바뀌는 것(도시락)을 위에 넣으면 위만 바꾸면 된다.
+
+| 방법 | 하는 것 | 빨라지는 경우 |
+|---|---|---|
+| ① 명령 순서 | 부품 목록 파일만 먼저 복사 → 설치 → 소스 복사 | **소스만 고쳤을 때**: 설치 줄이 `CACHED` |
+| ② 빌드 캐시 마운트 | 설치 줄에 `--mount=type=cache`를 붙여, 내려받은 부품 파일을 이미지 밖 보관함에 두고 다음 빌드에서 다시 씀 | **부품 목록이 바뀌었을 때**: 설치는 다시 하지만 이미 받은 부품은 **내려받지 않음** |
+
+### 2.2 무엇이 바뀌었나
+
+**Python 이미지 4개** (예: `services/dashboard-api/Dockerfile`, 주석 빼고 순서만):
+
+```dockerfile
+# step2.1 (개선 전)                          # step2.2 (개선 후)
+FROM python:3.12                             FROM python:3.12
+WORKDIR /app                                 WORKDIR /app
+COPY services/dashboard-api/ /app/           RUN useradd --uid 10001 ... app          # ← 위로
+RUN pip install -r requirements.txt          COPY services/dashboard-api/requirements.txt /app/requirements.txt
+RUN useradd --uid 10001 ... app              RUN --mount=type=cache,target=/root/.cache/pip \
+USER 10001                                       pip install -r requirements.txt       # ← ② 캐시 마운트
+                                             COPY services/dashboard-api/ /app/       # ← 소스는 맨 아래
+                                             USER 10001
+```
+
+**web 이미지**:
+
+```dockerfile
+# step2.1 (개선 전)                          # step2.2 (개선 후)
+COPY services/web/ /app/                     COPY services/web/package.json services/web/package-lock.json /app/
+RUN npm ci && npm run build                  RUN --mount=type=cache,target=/root/.npm \
+RUN mkdir -p .../.vite-temp && chown ...         npm ci
+USER 1000                                    RUN mkdir -p .../.vite-temp && chown ...  # ← npm ci 바로 뒤
+                                             COPY services/web/ /app/
+                                             RUN npm run build
+                                             USER 1000
+```
+
+| 결정 | 이유 |
+|---|---|
+| 사용자 만들기(`useradd`) · `/app/out` 만들기를 **맨 위**로 | 바뀔 일이 없는 줄이다. 소스 복사 아래에 있으면 코드를 고칠 때마다 다시 실행된다 |
+| `iot-local`의 설치 목록을 **파일로 뺌** (`local/requirements-bridge.txt`) | step2.1까지는 Dockerfile 안에 `pip install "boto3..." "paho-mqtt..."`로 적혀 있었다. 목록 파일이 있어야 "목록만 먼저 복사"를 할 수 있다. 내용은 같다 (moto 제외) |
+| web의 `.vite-temp` 줄을 **`npm ci` 바로 뒤**로 | `node_modules` 폴더가 생긴 다음이어야 하고, 소스 복사보다 위에 있어야 소스를 고쳐도 다시 실행되지 않는다 |
+| 캐시 마운트 줄은 **`USER` 줄 위** | 설치는 root로 한다. 그래서 캐시 위치가 root의 집 폴더(`/root/.cache/pip`, `/root/.npm`)다 |
+| 소스 복사는 그대로 **폴더 전체** | 목록 파일이 한 번 더 복사되지만 내용이 같아 문제없다. 무엇을 뺄지는 step2.3(`.dockerignore`)에서 |
+
+스크립트 변경: `build.sh` · `up.sh` · `push.sh` 기본 태그 `step2.2`, 측정용 `docker/measure.sh` 추가.
+
+### 2.3 코드 받기
+
+**T1**에서:
+
+```bash
+cd ~/iot-cloud/iot-app
+git switch main
+git pull
+grep -c "mount=type=cache" local/Dockerfile simulator/Dockerfile services/*/Dockerfile
+```
+
+**이렇게 보이면 성공** (5개 모두 `1`):
+
+```
+local/Dockerfile:1
+simulator/Dockerfile:1
+services/dashboard-api/Dockerfile:1
+services/sensor-worker/Dockerfile:1
+services/web/Dockerfile:1
+```
+
+### 2.4 개선 전 빌드 시간 재기
+
+같은 컴퓨터에서 **개선 전(step2.1)** 과 **개선 후(step2.2)** 를 재야 비교가 된다. 먼저 step2.1 코드를 옆 폴더에 꺼낸다 (main은 그대로 둔다):
+
+```bash
+git worktree add ../iot-app-step2.1 93506dc
+```
+
+`Preparing worktree (detached HEAD 93506dc)`가 나오면 성공. 이제 그 폴더의 Dockerfile로 잰다:
+
+```bash
+bash docker/measure.sh ../iot-app-step2.1 before
+```
+
+이미지 5개 × 4번 빌드한다. **10 ~ 20분** 걸린다 (인터넷 속도에 따라 다름). 측정 스크립트가 하는 일:
+
+| 경우 | 하는 것 | 실제로 일어나는 일 |
+|---|---|---|
+| (a) 처음 | 빌드 캐시를 모두 지우고 빌드 | 처음 빌드하는 상황 (바탕 이미지 `python:3.12` · `node:22`는 이미 받아 둔 것을 씀) |
+| (b) 변경 없음 | 그대로 다시 빌드 | 모든 줄 `CACHED` |
+| (c) 소스 한 줄 | 소스 파일 끝에 주석 한 줄을 붙이고 빌드 | **코드를 고친 상황** |
+| (d) 부품 목록 | `requirements.txt`(web은 `package.json`의 version 값)를 바꾸고 빌드 | **부품을 추가 · 변경한 상황** |
+
+(c) · (d)에서 바꾼 파일은 빌드가 끝나면 **자동으로 원래대로** 돌려놓는다 (중간에 Ctrl+C로 멈춰도).
+
+**이렇게 보이면 성공** (숫자는 컴퓨터마다 다르다):
+
+![개선 전 측정 결과](images/runbook2x/s-measure-before.png)
+
+**(c) 소스 한 줄**이 (a) 처음의 절반 이상 걸린다. 코드 한 줄을 고쳤는데 부품 설치를 다시 했기 때문이다. `(c) CACHED 단계` 열의 `1/4`는 "FROM을 뺀 4줄 중 1줄(`WORKDIR`)만 다시 썼다"는 뜻이다.
+
+### 2.5 개선 후 빌드 시간 재기
+
+변수 없이 실행하면 지금 폴더(main, step2.2)를 잰다:
+
+```bash
+bash docker/measure.sh
+```
+
+**이렇게 보이면 성공**: (c) 소스 한 줄이 **1초 안팎**, (d) 부품 목록이 2.4보다 짧다.
+
+![개선 후 측정 결과](images/runbook2x/s-measure-after.png)
+
+결과 파일은 `out/measure/before/times.tsv`, `out/measure/now/times.tsv`에 남는다 (`out/`은 git에 올라가지 않는다). (c) · (d)만 나란히 보려면:
+
+```bash
+paste out/measure/before/times.tsv out/measure/now/times.tsv | cut -f1,4,5,11,12
+```
+
+왼쪽 두 숫자가 개선 전, 오른쪽 두 숫자가 개선 후다.
+
+### 2.6 소스만 바꿨을 때 다시 쓴 단계 보기
+
+측정 때 남긴 빌드 기록에서 (c)의 줄별 결과만 뽑는다. 먼저 **개선 전**:
+
+```bash
+grep -E '^#[0-9]+ (\[|CACHED)' out/measure/before/logs/iot-dashboard-api-c.log | grep -v internal
+```
+
+![개선 전: pip install을 다시 함](images/runbook2x/s-cached-before.png)
+
+> 줄 순서는 `[2/5]`처럼 대괄호 안 숫자로 본다. Docker가 여러 줄을 한꺼번에 확인하기 때문에 기록 순서가 섞여 나올 때가 있다.
+
+`CACHED`가 `WORKDIR` 하나뿐이다. `COPY`가 바뀌었으므로 그 아래 `pip install` · `useradd`를 모두 다시 했다.
+
+**개선 후**:
+
+```bash
+grep -E '^#[0-9]+ (\[|CACHED)' out/measure/now/logs/iot-dashboard-api-c.log | grep -v internal
+```
+
+![개선 후: 마지막 COPY만 다시 함](images/runbook2x/s-cached-after.png)
+
+**이렇게 보이면 성공**: `pip install` 줄 아래에 **`CACHED`**. 다시 한 것은 맨 아래 `COPY` 한 줄뿐이다.
+
+> 개선 후 기록은 `[stage-0 4/6]`처럼 앞에 `stage-0`이 붙는다. 캐시 마운트(`--mount`)를 쓰면 BuildKit이 붙이는 이름이고 뜻은 같다.
+
+### 2.7 부품 목록이 바뀌었을 때 내려받기를 건너뛰는지 보기
+
+(d)의 빌드 기록에서 pip가 **내려받은 것**(`Downloading`)과 **보관함에서 꺼낸 것**(`Using cached`)을 센다:
+
+```bash
+for v in before now; do
+  printf '%-7s 내려받음 %3s  보관함 %3s\n' $v \
+    $(grep -c ' Downloading ' out/measure/$v/logs/iot-dashboard-api-d.log) \
+    $(grep -c 'Using cached' out/measure/$v/logs/iot-dashboard-api-d.log)
+done
+```
+
+**이렇게 보이면 성공**: 개선 후(`now`)는 내려받음 `0`.
+
+![부품 파일을 보관함에서 꺼냄](images/runbook2x/s-pipcache.png)
+
+부품 목록이 바뀌면 설치 줄은 다시 실행된다(①만으로는 못 막음). ②가 있으면 **다시 실행해도 인터넷에서 받지 않는다**. 인터넷이 느릴수록 차이가 커진다.
+
+### 2.8 이미지 만들기
+
+측정이 끝났으면 실제로 쓸 `:step2.2` 이미지를 만든다:
+
+```bash
+bash docker/build.sh
+```
+
+빌드 캐시가 남아 있어 1분 안에 끝난다. **이렇게 보이면 성공** (맨 끝 다섯 줄):
+
+![step2.2 이미지 5개](images/runbook2x/s-build.png)
+
+크기가 step2.1보다 조금 작다 (예: dashboard-api 1.79GB → 1.73GB). 예전에는 pip · npm이 내려받은 파일 보관함(`/root/.cache/pip`, `/root/.npm`)이 이미지 안에 남았는데, 이제는 이미지 **밖**에 두기 때문이다. 본격적인 크기 줄이기는 step2.3에서 한다.
+
+### 2.9 띄우기 · 확인
+
+명령은 step2.1과 같다 (태그만 `:step2.2`).
+
+```bash
+bash docker/up.sh
+sleep 40
+docker ps --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+```
+
+**이렇게 보이면 성공**: web · dashboard-api · sensor-worker가 `(healthy)`.
+
+![step2.2 컨테이너 9개](images/runbook2x/s-ps.png)
+
+실행 사용자도 step2.1과 같은지 본다 (순서만 바꿨으므로 그대로여야 한다):
+
+```bash
+bash docker/check-users.sh | grep step2.2
+```
+
+`app(10001)` 5줄, `node(1000)` 1줄이면 성공.
+
+**T2**에서 시뮬레이터를 띄우고 `http://localhost:8080`을 연다:
+
+```bash
+cd ~/iot-cloud/iot-app
+docker run -it --rm --name simulator --network iot-net --env-file docker/env.docker iot-simulator:step2.2
+```
+
+![step2.2 대시보드](images/runbook2x/s-web.png)
+
+확인했으면 **T2**에서 `quit`.
+
+### 2.10 자동 검증 (시나리오 16개)
+
+시뮬레이터가 꺼진 상태에서 **T1**:
+
+```bash
+docker run --rm --name verify --network iot-net --env-file docker/env.docker iot-simulator:step2.2 python -m sim.verify
+```
+
+3분쯤 걸린다. **이렇게 보이면 성공**: 마지막 줄 `결과: 16개 중 16개 통과`.
+
+![자동 검증 16/16](images/runbook2x/s-verify.png)
+
+자동 테스트(71개)는 코드가 바뀌지 않았으므로 step2.1과 같다 ([1.10](#110-자동-검증-시나리오-16개) 끝의 명령).
+
+### 2.11 끄기 · 정리
+
+```bash
+bash docker/down.sh
+git worktree remove ../iot-app-step2.1
+```
+
+측정에 쓴 이미지(`iot-*:measure-before`, `iot-*:measure-now`)는 비교가 끝났으면 지워도 된다:
+
+```bash
+docker images --format '{{.Repository}}:{{.Tag}}' | grep ':measure-' | xargs -r docker rmi
+```
+
+### 2.12 문제 해결
+
+#### P6. `the --mount option requires BuildKit`
+
+BuildKit이 꺼져 있다. Docker Engine 23 이상은 기본으로 켜져 있다.
+
+```bash
+docker version --format '{{.Server.Version}}'
+```
+
+23보다 낮으면 앞에 `DOCKER_BUILDKIT=1`을 붙여 다시 한다: `DOCKER_BUILDKIT=1 bash docker/build.sh`.
+
+#### P7. (c)에서 `pip install`이 `CACHED`가 아님
+
+1. `git pull`을 안 해서 Dockerfile이 step2.1 그대로일 수 있다 → 2.3의 확인 명령.
+2. (c)가 아니라 (d) 기록을 봤을 수 있다 → 파일 이름 끝이 `-c.log`인지 확인.
+
+#### P8. 측정 중에 멈췄는데 파일이 바뀐 채로 남은 것 같다
+
+스크립트는 멈춰도 원래대로 돌려놓는다. 확인:
+
+```bash
+git status --short
+git -C ../iot-app-step2.1 status --short
+```
+
+아무것도 안 나오면 정상. 무언가 나오면 `git restore <파일>`(옆 폴더는 `git -C ../iot-app-step2.1 restore <파일>`).
+
+#### P9. `fatal: '../iot-app-step2.1' already exists`
+
+전에 꺼내 둔 폴더가 있다. 그대로 써도 된다 (2.4의 `measure.sh` 명령으로 바로 넘어감). 새로 꺼내려면 `git worktree remove --force ../iot-app-step2.1` 후 다시.
 
 ## 3. step2.3 이미지 크기 최적화
 

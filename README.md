@@ -25,19 +25,19 @@
 |---|---|---|---|
 | step2 | `iot-*:step2` | 가장 기본 형태 (root 실행, web 컨테이너 포트 80) | [step2-runbook](docs/step2-runbook.md) (커밋 `87293bb` 기준) |
 | step2.1 | `iot-*:step2.1` | root가 아닌 사용자로 실행 (Python UID 10001, web UID 1000 · 포트 8080) | [step2x-runbook 1장](docs/step2x-runbook.md#1-step21-root가-아닌-사용자로-실행) |
-| step2.2 | | 빌드 속도 (명령 순서 · 빌드 캐시) | 예정 |
+| step2.2 | `iot-*:step2.2` | 빌드 속도 (명령 순서 · 빌드 캐시 마운트): 소스만 고친 재빌드 51초 → 3초 | [step2x-runbook 2장](docs/step2x-runbook.md#2-step22-이미지-빌드-속도-최적화) |
 | step2.3 | | 이미지 크기 (멀티 스테이지 · 바탕 이미지) | 예정 |
 | step2.4 | | Compose | 예정 |
 
 [docs/step2-runbook.md](docs/step2-runbook.md): 이미지 5개 + 공개 이미지 4개(Mosquitto, DynamoDB Local, ElasticMQ, moto)를 `docker run`으로 띄운다 (compose 없음).
 
 ```bash
-bash docker/build.sh   # 이미지 5개 (지금 단계 태그 :step2.1)
+bash docker/build.sh   # 이미지 5개 (지금 단계 태그 :step2.2)
 bash docker/up.sh      # 컨테이너 9개 + 큐 · 테이블 생성 (step2와 비교: IMAGE_TAG=step2 bash docker/up.sh)
-docker run -it --rm --name simulator --network iot-net --env-file docker/env.docker iot-simulator:step2.1
+docker run -it --rm --name simulator --network iot-net --env-file docker/env.docker iot-simulator:step2.2
 bash docker/check-users.sh   # 컨테이너별 실행 사용자 표
 bash docker/down.sh    # 모두 지우기
-bash docker/push.sh    # Docker Hub(goungbast251)에 linux/amd64로 올리기 (태그 step2.1 · step2.1-커밋)
+bash docker/push.sh    # Docker Hub(goungbast251)에 linux/amd64로 올리기 (태그 step2.2 · step2.2-커밋)
 ```
 
 | 폴더 | 내용 |
@@ -48,4 +48,4 @@ bash docker/push.sh    # Docker Hub(goungbast251)에 linux/amd64로 올리기 (�
 | [services/web](services/web/README.md) | 대시보드 화면 (React + Vite, 운영은 nginx) |
 | [schema](schema/README.md) | 메시지 스키마 v1 (시뮬레이터와 worker의 계약) |
 | [local](local/README.md) | 로컬 실행 도구 (step1 직접 실행, step2 `iot-local` 이미지) |
-| docker | step2 공통 설정(`env.docker`)과 build · up · down · test · push · check-users 스크립트 |
+| docker | step2 공통 설정(`env.docker`)과 build · up · down · test · push · check-users · measure 스크립트 |
