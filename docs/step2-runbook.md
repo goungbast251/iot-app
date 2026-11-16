@@ -199,12 +199,12 @@ build.sh  down.sh  env.docker  push.sh  test.sh  up.sh
 
 레포가 아예 없으면 [step1 안내서 1.5 (나)](step1-runbook.md#15-레포프로젝트-파일-받기)로 먼저 받는다.
 
-> **이 안내서는 레포 태그 `step2` 시점의 코드 기준이다.** main은 이후 step2.1 ~ 2.4로 계속 바뀐다 (비루트 사용자, web 포트 8080 등). 나중에 이 안내서를 그대로 따라 하려면 아래로 step2 시점 코드로 바꾼 뒤 진행하고, 끝나면 `git switch main`으로 돌아온다:
+> **이 안내서는 레포 커밋 `87293bb`(step2 완료 시점) 코드 기준이다.** main은 이후 step2.1 ~ 2.4로 계속 바뀐다 (비루트 사용자, web 포트 8080 등). 나중에 이 안내서를 그대로 따라 하려면 아래로 step2 시점 코드로 바꾼 뒤 진행하고, 끝나면 `git switch main`으로 돌아온다:
 >
 > ```bash
 > cd ~/iot-cloud/iot-app
-> git fetch --tags
-> git switch --detach step2
+> git fetch
+> git switch --detach 87293bb
 > ``` `git pull`이 안 되면 [step1 P11](step1-runbook.md#p11-git-pull이-안-됨).
 
 ### 1.6 포트(통로 번호)가 비었는지 확인

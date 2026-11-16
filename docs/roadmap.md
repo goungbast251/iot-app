@@ -21,7 +21,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 ### 공통 규칙
 
-- **코드 기준점:** step2 상태는 git 태그 **`step2`**로 고정해 두었다. step2.1부터는 main의 Dockerfile을 바꿔 나가고, "개선 전" 측정이나 step2 안내서 재현이 필요하면 태그에서 꺼낸다: `git worktree add ../iot-app-step2 step2` (다른 폴더에 step2 코드를 꺼냄) 또는 `git switch --detach step2` (돌아가기 `git switch main`).
+- **코드 기준점:** step2 상태는 커밋 **`87293bb`**다 (git 태그 `step2`로도 붙일 예정: 작업 환경에서는 태그 push가 막혀 있어 사용자가 노트북에서 `git tag -a step2 87293bb -m step2 && git push origin step2`). step2.1부터는 main의 Dockerfile을 바꿔 나가고, "개선 전" 측정이나 step2 안내서 재현이 필요하면 그 커밋을 꺼낸다: `git worktree add ../iot-app-step2 87293bb` (다른 폴더에 step2 코드를 꺼냄) 또는 `git switch --detach 87293bb` (돌아가기 `git switch main`).
 
 - **기준선(개선 전)** = step2 이미지 (태그 `:step2`). step2는 2.1 ~ 2.4의 작업을 하나도 하지 않은 기본 형태다: root 실행, 소스 먼저 복사, 공식 기본판 바탕 이미지(`python:3.12`, `node:22`), web 한 단계(Vite 미리보기), 최소 `.dockerignore`, `docker run`. 단계마다 새 태그를 붙여 나란히 비교한다: `:step2.1`, `:step2.2`, `:step2.3`. 개선이 쌓이므로 각 단계의 "개선 전"은 바로 앞 단계다.
 - **측정은 같은 컴퓨터에서, 명령 한 줄로** 다시 잴 수 있게 스크립트(`docker/measure.sh`)로 만든다. 표에는 측정한 컴퓨터와 날짜를 적는다.
@@ -33,9 +33,9 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 | 항목 | 내용 |
 |---|---|
-| 지금 상태 | step1 · step2 완료. 코드 기준점 = git 태그 `step2`. 이미지 태그 `:step2` 5개 (`iot-local` · `iot-sensor-worker` · `iot-dashboard-api` · `iot-simulator` · `iot-web`), 모두 root 실행 |
+| 지금 상태 | step1 · step2 완료. 코드 기준점 = 커밋 `87293bb` (태그 `step2` 예정). 이미지 태그 `:step2` 5개 (`iot-local` · `iot-sensor-worker` · `iot-dashboard-api` · `iot-simulator` · `iot-web`), 모두 root 실행 |
 | 기준선 크기 (풀었을 때 / 압축) | dashboard-api 1.79GB / 477MB, local 1.71GB / 452MB, sensor-worker 1.72GB / 454MB, simulator 1.62GB / 418MB, web 1.79GB / 466MB |
-| 아직 안 한 것 | **기준선 빌드 시간은 재지 않았다.** `docker/measure.sh`도 아직 없다 → 2.2를 시작할 때 만들고, 태그 `step2`(`git worktree`)로 기준선 시간을 같은 컴퓨터에서 잰다 |
+| 아직 안 한 것 | **기준선 빌드 시간은 재지 않았다.** `docker/measure.sh`도 아직 없다 → 2.2를 시작할 때 만들고, 커밋 `87293bb`(`git worktree`)로 기준선 시간을 같은 컴퓨터에서 잰다 |
 | 2.1에서 바꿀 파일 | Dockerfile 5개 (`local/`, `simulator/`, `services/sensor-worker/`, `services/dashboard-api/`, `services/web/`), `docker/up.sh`(web `-p 8080:8080`), 문서 `docs/step2x-runbook.md` · `docs/step2x-report.md` 새로 만들기, `README.md` 단계 표 |
 | 바꾸지 않을 것 | `docs/step2-runbook.md`(step2 기준 문서), 2.2 ~ 2.4 작업(명령 순서 · 캐시 · slim · 멀티 스테이지 · `.dockerignore` 넓히기 · compose)은 넣지 않는다 |
 | 확인 명령 | `bash docker/test.sh` 방식(`docker run --rm -v "$PWD":/src:ro -w /src python:3.12 bash docker/test.sh`, 테스트 71개) → `bash docker/build.sh` → `bash docker/up.sh` → `docker ps`(모두 healthy) → `docker run --rm --name verify --network iot-net --env-file docker/env.docker iot-simulator:<태그> python -m sim.verify` **16/16** |
@@ -107,7 +107,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 |---|---|
 | `docs/step2x-runbook.md` (새로) | 2.1 ~ 2.4 따라 하기: 명령 복사 · 붙여 넣기 + 실제 화면 그림 + 확인 방법 |
 | `docs/step2x-report.md` (새로) | 자료: 실행 사용자 확인 결과, 비교표(빌드 시간 · 크기), 재사용된 단계, `compose.yaml`과 실행 결과 |
-| `docs/step2-runbook.md` | **고치지 않는다** (step2 기준 문서). 레포 태그 `step2`가 이 안내서와 맞는 코드다 |
+| `docs/step2-runbook.md` | **고치지 않는다** (step2 기준 문서). 커밋 `87293bb`가 이 안내서와 맞는 코드다 |
 | `docker/measure.sh` (새로) | 비교표 숫자를 다시 재는 스크립트 |
 
 ## 3. step3 · step4 (요약)
