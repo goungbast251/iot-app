@@ -44,7 +44,7 @@ AWS 서비스는 11/19부터 쓸 수 있으므로, 각 서비스를 로컬 대�
 | 단계 | 실행 환경 | 상태 |
 |---|---|---|
 | **step1** | **로컬 직접 실행 (이미지 · 컨테이너 사용 안 함)** | **완료** |
-| step2 | Docker 이미지 · 컨테이너만 사용 (compose 없이 `docker run`) | 다음 |
+| step2 | Docker 이미지 · 컨테이너만 사용 (compose 없이 `docker run`) | 완료 ([안내서](step2-runbook.md)) |
 | step2.1 | root가 아닌 사용자로 실행 | |
 | step2.2 | 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | |
 | step2.3 | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | |
@@ -460,9 +460,9 @@ cd simulator && python -m sim --publisher mqtt               # 6: 시뮬레이�
 | worker 여러 개 동시 처리 · KEDA 확장 | 로컬은 프로세스 1개 | step3 |
 | DynamoDB TTL 실제 삭제 | moto는 TTL로 지우지 않음 (조회 시 시각 조건으로 대비) | step3 |
 
-### step2에서 고려할 것
+### step2에서 고려할 것 (step1을 끝낸 시점의 메모. 실제 결과는 [step2 안내서](step2-runbook.md))
 
 - 서비스별 이미지 (dynamodb-local, ElasticMQ, moto, Mosquitto) + 직접 만든 이미지를 compose 없이 `docker run`과 사용자 정의 네트워크로 연결
 - SQS(ElasticMQ)와 SNS(moto)가 다른 컨테이너가 되므로, 서비스별 엔드포인트 변수(`AWS_ENDPOINT_URL_SQS`, `_SNS`, `_DYNAMODB`)로 나누고 로컬 알림 확인 방법을 바꿔야 함
-- web은 nginx 이미지 (정적 파일 + 로컬에서는 `/api`를 dashboard-api 컨테이너로 프록시)
+- web 컨테이너에서 `/api`를 dashboard-api 컨테이너로 프록시 (실제 step2는 node 이미지 + Vite 미리보기 서버, nginx는 step2.3)
 - step2.1 ~ 2.4 (11/16 계획 개정): 비루트 실행 → 빌드 속도 → 이미지 크기 → Compose. 실행 사용자 확인 결과, 방법별 전후 빌드 시간 · 크기 비교표, 소스만 바꾼 재빌드에서 재사용된 단계, compose.yaml과 실행 결과를 남긴다 ([단계별 계획](roadmap.md))

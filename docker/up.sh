@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # step2 띄우기 (시뮬레이터 빼고 9개). 레포 맨 위에서: bash docker/up.sh
-# 레지스트리에 올린 이미지로 띄우기: IMAGE_PREFIX=ghcr.io/goungbast251/ bash docker/up.sh
+# 레지스트리에 올린 이미지로 띄우기: IMAGE_PREFIX=goungbast251/ bash docker/up.sh   (Docker Hub)
 # 시뮬레이터는 명령을 입력받으므로 다른 터미널에서 따로 띄운다 (docs/step2-runbook.md 2.6)
 set -euo pipefail
 cd "$(dirname "$0")/.."

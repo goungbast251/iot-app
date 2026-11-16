@@ -21,11 +21,28 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 ### 공통 규칙
 
+- **코드 기준점:** step2 상태는 git 태그 **`step2`**로 고정해 두었다. step2.1부터는 main의 Dockerfile을 바꿔 나가고, "개선 전" 측정이나 step2 안내서 재현이 필요하면 태그에서 꺼낸다: `git worktree add ../iot-app-step2 step2` (다른 폴더에 step2 코드를 꺼냄) 또는 `git switch --detach step2` (돌아가기 `git switch main`).
+
 - **기준선(개선 전)** = step2 이미지 (태그 `:step2`). step2는 2.1 ~ 2.4의 작업을 하나도 하지 않은 기본 형태다: root 실행, 소스 먼저 복사, 공식 기본판 바탕 이미지(`python:3.12`, `node:22`), web 한 단계(Vite 미리보기), 최소 `.dockerignore`, `docker run`. 단계마다 새 태그를 붙여 나란히 비교한다: `:step2.1`, `:step2.2`, `:step2.3`. 개선이 쌓이므로 각 단계의 "개선 전"은 바로 앞 단계다.
 - **측정은 같은 컴퓨터에서, 명령 한 줄로** 다시 잴 수 있게 스크립트(`docker/measure.sh`)로 만든다. 표에는 측정한 컴퓨터와 날짜를 적는다.
 - 단계마다 확인할 것: 이미지 5개 빌드 → 띄우기 → 상태 `healthy` → **자동 검증 16/16**.
 - 안내서는 지금처럼 비전공자가 명령을 복사해 붙여 넣기만 하면 같은 결과가 나오게 쓰고, 실제 화면 그림을 넣는다.
 - 공개 이미지 4개(mosquitto · dynamodb-local · elasticmq · moto)는 고치지 않는다. 실행 사용자 확인 결과만 함께 기록한다.
+
+### step2.1 시작 체크리스트 (새 세션에서 이어서 할 때)
+
+| 항목 | 내용 |
+|---|---|
+| 지금 상태 | step1 · step2 완료. 코드 기준점 = git 태그 `step2`. 이미지 태그 `:step2` 5개 (`iot-local` · `iot-sensor-worker` · `iot-dashboard-api` · `iot-simulator` · `iot-web`), 모두 root 실행 |
+| 기준선 크기 (풀었을 때 / 압축) | dashboard-api 1.79GB / 477MB, local 1.71GB / 452MB, sensor-worker 1.72GB / 454MB, simulator 1.62GB / 418MB, web 1.79GB / 466MB |
+| 아직 안 한 것 | **기준선 빌드 시간은 재지 않았다.** `docker/measure.sh`도 아직 없다 → 2.2를 시작할 때 만들고, 태그 `step2`(`git worktree`)로 기준선 시간을 같은 컴퓨터에서 잰다 |
+| 2.1에서 바꿀 파일 | Dockerfile 5개 (`local/`, `simulator/`, `services/sensor-worker/`, `services/dashboard-api/`, `services/web/`), `docker/up.sh`(web `-p 8080:8080`), 문서 `docs/step2x-runbook.md` · `docs/step2x-report.md` 새로 만들기, `README.md` 단계 표 |
+| 바꾸지 않을 것 | `docs/step2-runbook.md`(step2 기준 문서), 2.2 ~ 2.4 작업(명령 순서 · 캐시 · slim · 멀티 스테이지 · `.dockerignore` 넓히기 · compose)은 넣지 않는다 |
+| 확인 명령 | `bash docker/test.sh` 방식(`docker run --rm -v "$PWD":/src:ro -w /src python:3.12 bash docker/test.sh`, 테스트 71개) → `bash docker/build.sh` → `bash docker/up.sh` → `docker ps`(모두 healthy) → `docker run --rm --name verify --network iot-net --env-file docker/env.docker iot-simulator:<태그> python -m sim.verify` **16/16** |
+| 자료 | 컨테이너 10개(공개 4 + 우리 5 + tools)의 `docker exec <이름> id` · `docker inspect --format '{{.Config.User}}'` 적용 전 · 후 표, `/app` 쓰기 Permission denied 한 줄, 실제 화면 그림 |
+| 이미지 태그 | `:step2.1` (build.sh · up.sh에 태그 변수가 있으면 그것으로, 없으면 추가). `:step2`는 지우지 않는다 (비교용) |
+| 작업 환경 주의 | Claude 작업 환경(샌드박스)에서는 프록시 인증서 때문에 바탕 이미지를 같은 이름의 인증서 추가판으로 덮어 써서 빌드한다 → 거기서 만든 이미지는 외부 레지스트리에 올리지 않는다. Docker Hub(`goungbast251`) push는 사용자가 노트북에서 `bash docker/push.sh goungbast251` |
+| 커밋 | `main`에 바로 커밋 · push. 단계별 작업은 그 단계에서만 |
 
 ### step2.1 root가 아닌 사용자로 실행
 
@@ -34,7 +51,8 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 | 왜 | 컨테이너가 뚫려도 root 권한을 갖지 못하게. Kubernetes(step3 · 4)의 `runAsNonRoot` 정책을 미리 통과하기 위해 |
 | Python 이미지 4개 | 전용 사용자(UID 10001)를 만들고 `USER 10001`. 숫자로 적어야 Kubernetes가 비루트인지 판단할 수 있다. 앱 파일은 root 소유 · 읽기 전용으로 둔다 |
 | web | step2의 web은 node 이미지 하나(Vite 미리보기 서버, 80번 포트)다. 1024 아래 포트는 root가 필요하므로 node 이미지의 기본 사용자 `node`(UID 1000)로 바꾸고 컨테이너 포트를 **8080**으로. 브라우저 주소 `localhost:8080`은 그대로, 실행 명령은 `-p 8080:8080`으로 바뀐다 |
-| 영향 받는 곳 | Dockerfile 5개, `docker/up.sh`, web HEALTHCHECK 주소, step2 안내서의 web 명령 |
+| 영향 받는 곳 | Dockerfile 5개, `docker/up.sh`(web `-p 8080:8080`), web HEALTHCHECK 주소 |
+| 주의 | **브리지(`iot-local`)는 `/app/out/iot-rule-errors.jsonl`에 쓴다** → 비루트 사용자가 쓸 수 있는 `/app/out`을 미리 만들어 소유자를 10001로 해야 한다 (안 하면 브리지가 Permission denied로 꺼짐). web의 Vite 미리보기가 `node_modules/.vite` 등에 쓰는지 실행해서 확인. tools 컨테이너(`sleep infinity`)와 `docker exec tools ...`도 비루트로 도는지 확인 |
 | 자료에 남길 것 | **실행 사용자 확인 결과**: 컨테이너 10개 각각 `docker exec <이름> id`, `docker inspect --format '{{.Config.User}}'` 결과를 **적용 전 · 후 표**로. root로 파일 쓰기가 막히는지(예: `/app`에 파일 만들기 → Permission denied)도 한 줄 |
 | 완료 기준 | 우리 이미지 5개 모두 root 아님(Python 4개 `uid=10001`, web `uid=1000`), 상태 healthy, 자동 검증 16/16 |
 
@@ -89,11 +107,11 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 |---|---|
 | `docs/step2x-runbook.md` (새로) | 2.1 ~ 2.4 따라 하기: 명령 복사 · 붙여 넣기 + 실제 화면 그림 + 확인 방법 |
 | `docs/step2x-report.md` (새로) | 자료: 실행 사용자 확인 결과, 비교표(빌드 시간 · 크기), 재사용된 단계, `compose.yaml`과 실행 결과 |
-| `docs/step2-runbook.md` | 2.1에서 바뀌는 web 포트 등 반영 |
+| `docs/step2-runbook.md` | **고치지 않는다** (step2 기준 문서). 레포 태그 `step2`가 이 안내서와 맞는 코드다 |
 | `docker/measure.sh` (새로) | 비교표 숫자를 다시 재는 스크립트 |
 
 ## 3. step3 · step4 (요약)
 
-- step3: EC2 위 Kubernetes(배포판 미정: k3s · kubeadm 등), 실제 AWS 서비스, Pod Identity 대신 IAM 사용자 키를 Secret으로, ALB 대신 nginx Ingress, KEDA는 액세스 키로. 이미지는 ghcr.io(비공개 → 이미지 받기용 Secret) 또는 ECR
+- step3: EC2 위 Kubernetes(배포판 미정: k3s · kubeadm 등), 실제 AWS 서비스, Pod Identity 대신 IAM 사용자 키를 Secret으로, ALB 대신 nginx Ingress, KEDA는 액세스 키로. 이미지는 Docker Hub `goungbast251`(public, 받을 때 로그인 불필요) 또는 ECR
 - step4: EKS Auto Mode, 2개 가용 영역, KEDA, ALB, Grafana
 - 공통: 배포는 `kubectl apply -k`, 이미지 태그 `latest` 금지, AWS 서비스는 11/19부터

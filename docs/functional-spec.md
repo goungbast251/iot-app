@@ -95,7 +95,7 @@
 | 장부 (DynamoDB) | moto 서버 | DynamoDB Local 컨테이너 | AWS DynamoDB |
 | 알림 (SNS) | moto 서버 → 로컬 알림함 큐 | moto 컨테이너 → 로컬 알림함 큐 | SNS → 이메일, SNS → Amazon Q Developer → Slack |
 | worker · api | Python 직접 실행 | 이미지 `iot-sensor-worker:step2` · `iot-dashboard-api:step2` | Kubernetes Pod (step3: EC2, step4: EKS) |
-| web | Vite 개발 서버 (5173) | Vite 미리보기 서버 컨테이너 (8080, step2.3에서 nginx) | nginx Pod + 로드밸런서 |
+| web | Vite 개발 서버 (5173) | Vite 미리보기 서버 컨테이너 (호스트 8080 → 컨테이너 80, step2.1에서 컨테이너도 8080, step2.3에서 nginx) | nginx Pod + 로드밸런서 |
 
 근거 파일: `local/env.local.sh`, `docker/env.docker`, `docker/up.sh`
 
