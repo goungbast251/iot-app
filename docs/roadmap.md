@@ -8,8 +8,8 @@
 |---|---|---|---|
 | step1 | 로컬 직접 실행 (이미지 · 컨테이너 없음) | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [안내서](step1-runbook.md) | 완료 (11/16) |
 | step2 | Docker 이미지 · 컨테이너 (`docker run`, compose 없음), 2.1 ~ 2.4 작업은 하지 않은 기본 형태 | Dockerfile 5개(줄별 설명), 최소 `.dockerignore`(비밀 정보 등), HEALTHCHECK, 레지스트리 push(linux/amd64), [안내서](step2-runbook.md) | 완료 (11/16) |
-| **step2.1** | root가 아닌 사용자로 실행 | 컨테이너 안의 실행 사용자 확인 결과 | 다음 |
-| **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계 | |
+| **step2.1** | root가 아닌 사용자로 실행 | 컨테이너 안의 실행 사용자 확인 결과, [안내서 1장](step2x-runbook.md#1-step21-root가-아닌-사용자로-실행), [보고서 1장](step2x-report.md#1-step21-root가-아닌-사용자로-실행) | 완료 (11/16) |
+| **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계 | 다음 |
 | **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표 | |
 | **step2.4** | Compose로 APP · DB 함께 실행 | `compose.yaml`과 실행 결과 | |
 | step3 | EC2 위 Kubernetes (EKS 아님), 실제 IoT Core · SQS · DynamoDB · SNS | 매니페스트(Kustomize), 같은 시나리오 통과 | 11/19 이후 (EC2는 11/18부터) |
@@ -29,19 +29,16 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 - 안내서는 지금처럼 비전공자가 명령을 복사해 붙여 넣기만 하면 같은 결과가 나오게 쓰고, 실제 화면 그림을 넣는다.
 - 공개 이미지 4개(mosquitto · dynamodb-local · elasticmq · moto)는 고치지 않는다. 실행 사용자 확인 결과만 함께 기록한다.
 
-### step2.1 시작 체크리스트 (새 세션에서 이어서 할 때)
+### step2.2 시작 체크리스트 (새 세션에서 이어서 할 때)
 
 | 항목 | 내용 |
 |---|---|
-| 지금 상태 | step1 · step2 완료. 코드 기준점 = 커밋 `87293bb` (태그 `step2` 예정). 이미지 태그 `:step2` 5개 (`iot-local` · `iot-sensor-worker` · `iot-dashboard-api` · `iot-simulator` · `iot-web`), 모두 root 실행 |
-| 기준선 크기 (풀었을 때 / 압축) | dashboard-api 1.79GB / 477MB, local 1.71GB / 452MB, sensor-worker 1.72GB / 454MB, simulator 1.62GB / 418MB, web 1.79GB / 466MB |
-| 아직 안 한 것 | **기준선 빌드 시간은 재지 않았다.** `docker/measure.sh`도 아직 없다 → 2.2를 시작할 때 만들고, 커밋 `87293bb`(`git worktree`)로 기준선 시간을 같은 컴퓨터에서 잰다 |
-| 2.1에서 바꿀 파일 | Dockerfile 5개 (`local/`, `simulator/`, `services/sensor-worker/`, `services/dashboard-api/`, `services/web/`), `docker/up.sh`(web `-p 8080:8080`), 문서 `docs/step2x-runbook.md` · `docs/step2x-report.md` 새로 만들기, `README.md` 단계 표 |
-| 바꾸지 않을 것 | `docs/step2-runbook.md`(step2 기준 문서), 2.2 ~ 2.4 작업(명령 순서 · 캐시 · slim · 멀티 스테이지 · `.dockerignore` 넓히기 · compose)은 넣지 않는다 |
-| 확인 명령 | `bash docker/test.sh` 방식(`docker run --rm -v "$PWD":/src:ro -w /src python:3.12 bash docker/test.sh`, 테스트 71개) → `bash docker/build.sh` → `bash docker/up.sh` → `docker ps`(모두 healthy) → `docker run --rm --name verify --network iot-net --env-file docker/env.docker iot-simulator:<태그> python -m sim.verify` **16/16** |
-| 자료 | 컨테이너 10개(공개 4 + 우리 5 + tools)의 `docker exec <이름> id` · `docker inspect --format '{{.Config.User}}'` 적용 전 · 후 표, `/app` 쓰기 Permission denied 한 줄, 실제 화면 그림 |
-| 이미지 태그 | `:step2.1` (build.sh · up.sh에 태그 변수가 있으면 그것으로, 없으면 추가). `:step2`는 지우지 않는다 (비교용) |
-| 작업 환경 주의 | Claude 작업 환경(샌드박스)에서는 프록시 인증서 때문에 바탕 이미지를 같은 이름의 인증서 추가판으로 덮어 써서 빌드한다 → 거기서 만든 이미지는 외부 레지스트리에 올리지 않는다. Docker Hub(`goungbast251`) push는 사용자가 노트북에서 `bash docker/push.sh goungbast251` |
+| 지금 상태 | step2.1 완료 (11/16). 이미지 `:step2`(기준선) · `:step2.1` 각 5개. 우리 이미지 모두 비루트(Python UID 10001, web UID 1000 · 컨테이너 포트 8080), healthy, 자동 검증 16/16, 자동 테스트 71개 |
+| step2.1 결과 | [보고서 1장](step2x-report.md#1-step21-root가-아닌-사용자로-실행), [안내서 1장](step2x-runbook.md#1-step21-root가-아닌-사용자로-실행). 쓰기 폴더는 `/app/out`(local · simulator)과 web `node_modules/.vite-temp` 두 종류뿐 |
+| 스크립트 | `build.sh` `TAG` 변수(기본 `step2.1`), `up.sh` `IMAGE_TAG`(기본 `step2.1`, `step2`면 web `8080:80`), `push.sh` `STAGE`(기본 `step2.1`), `check-users.sh`(실행 사용자 표). 2.2에서 기본값을 `step2.2`로 올린다 |
+| 2.2에서 할 것 | `docker/measure.sh` 새로 만들기 → 개선 전(= `:step2.1` Dockerfile) 시간을 먼저 같은 컴퓨터에서 잼 → 명령 순서(①) → 캐시 마운트(②) 순서로 적용하며 (a)~(d) 측정. 2.1의 `useradd` · `USER` 줄은 순서 변경 대상에 포함 (설치 앞으로 옮길지 결정) |
+| 주의 | web은 `RUN mkdir .../node_modules/.vite-temp`가 `npm ci` 뒤에 있어야 한다 (node_modules가 생긴 다음). 캐시 마운트는 root로 실행되는 `RUN`에서 쓰므로 `USER` 줄 위에 둔다 |
+| 작업 환경 주의 | Claude 작업 환경(샌드박스)에서는 프록시 인증서 때문에 바탕 이미지를 같은 이름의 인증서 추가판으로 덮어 써서 빌드한다 (빌드 시간 측정값도 작업 환경 기준임을 표기) → 거기서 만든 이미지는 외부 레지스트리에 올리지 않는다. Docker Hub(`goungbast251`) push는 사용자가 노트북에서 |
 | 커밋 | `main`에 바로 커밋 · push. 단계별 작업은 그 단계에서만 |
 
 ### step2.1 root가 아닌 사용자로 실행
