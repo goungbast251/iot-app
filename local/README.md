@@ -184,7 +184,7 @@ worker를 끈 상태에서만 쓴다 (켜 두면 worker와 메시지를 나눠 �
 
 ```bash
 python -m pytest -q local/tests                              # 8 passed
-(cd simulator && python -m pytest -q)                        # 27 passed
+(cd simulator && python -m pytest -q)                        # 28 passed
 (cd services/sensor-worker && python -m pytest -q)           # 24 passed
 (cd services/dashboard-api && python -m pytest -q)           # 11 passed
 ```

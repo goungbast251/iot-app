@@ -94,7 +94,8 @@ step1과 비교하면:
 - [ ] 6. worker 컨테이너를 멈추면 대기 줄에 쌓이고, 다시 켜면 처리됨
 - [ ] 7. dynamodb 컨테이너를 다시 켜면 장부가 사라지는 것을 보고, 다시 만들어 복구함
 - [ ] 8. 모두 지우고 스크립트 한 줄로 다시 띄워 같은 화면이 나옴
-- [ ] 9. 자동 테스트를 컨테이너 안에서 실행해 통과 (8 · 27 · 24 · 11)
+- [ ] 9. 자동 테스트를 컨테이너 안에서 실행해 통과 (8 · 28 · 24 · 11)
+- [ ] 10. 자동 검증 **16개 중 16개 통과** (step1과 같은 시나리오 TC-01 ~ TC-16) — 4.10
 
 ---
 
@@ -777,6 +778,39 @@ set all normal
 
 10초 뒤 화면이 "센서 6개 모두 정상입니다"로 돌아오면 끝. → **완료 기준 5번**
 
+### 4.10 자동 검증: 시나리오 16개를 한 번에
+
+step1과 **같은 시나리오(TC-01 ~ TC-16), 같은 기대 결과**를 같은 프로그램(`python -m sim.verify`)으로 확인한다. 다른 점은 시뮬레이터 이미지 안에서 돌린다는 것뿐이다 ([테스트 시나리오 3장](test-scenarios.md#3-단계별-실행-방법)).
+
+자동 검증이 센서 역할을 하므로 **T2** 에서 시뮬레이터를 먼저 끈다:
+
+```
+quit
+```
+
+`$`가 나오면 **같은 T2** 에 붙여 넣는다:
+
+```bash
+cd ~/iot-cloud/iot-app
+docker run --rm --name verify --network iot-net --env-file docker/env.docker iot-simulator:step2 python -m sim.verify
+```
+
+약 4분 걸린다 (최근 5분 안에 알림이 있었으면 그만큼 기다렸다가 시작). 이렇게 보이면 성공 — 맨 아래 **`결과: 16개 중 16개 통과`**:
+
+![자동 검증 결과 (step2)](images/runbook2/sc-verify.png)
+
+`dashboard-api(http://dashboard-api:8000)` 주소가 step1(`localhost:8000`)과 다른 것은 컨테이너끼리는 이름으로 부르기 때문이다 (`docker/env.docker`의 `DASHBOARD_API_URL`).
+`[FAIL]`이 있으면 [step1 P15](step1-runbook.md#p15-자동-검증에-fail이-있다)와 같은 방법으로 찾는다 (T3 · T4 대신 `docker logs sensor-worker` · `docker logs dashboard-api`). → **완료 기준 10번**
+
+끝나면 **T2** 에서 시뮬레이터를 다시 켠다:
+
+```bash
+cd ~/iot-cloud/iot-app
+docker run -it --rm --name simulator --network iot-net --env-file docker/env.docker iot-simulator:step2
+```
+
+> 레포를 `git pull`로 새로 받았다면 시뮬레이터 이미지를 다시 만들어야 `sim.verify`가 들어 있다 ([2.2 ④](#22-이미지-5개-만들기)).
+
 API 설명서도 web을 거쳐 열린다: `http://localhost:8080/api/docs`
 
 ![API 설명서](images/runbook2/api-docs.png)
@@ -974,7 +1008,7 @@ cd ~/iot-cloud/iot-app
 docker run --rm -v "$PWD":/src:ro -w /src python:3.12-slim bash docker/test.sh
 ```
 
-이렇게 보이면 성공 — **`8 passed`, `27 passed`, `24 passed`, `11 passed`**, `PASS` 4줄:
+이렇게 보이면 성공 — **`8 passed`, `28 passed`, `24 passed`, `11 passed`**, `PASS` 4줄:
 
 ![자동 테스트](images/runbook2/t-tests.png)
 

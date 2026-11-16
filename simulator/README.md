@@ -88,3 +88,18 @@ list | scenarios | help | quit
 ```bash
 python -m pytest -q
 ```
+
+## 시나리오 자동 검증
+
+`docs/test-scenarios.md`의 TC-01 ~ TC-16을 차례로 실행하고 PASS/FAIL을 찍는다. 센서 역할을 직접 하므로 **시뮬레이터를 끈 상태**에서 실행한다 (같은 MQTT client ID).
+확인은 dashboard-api 응답만 보므로 step1 · step2 · AWS에서 같은 명령, 같은 기준으로 쓴다.
+
+```bash
+python -m sim.verify                 # 전체 (약 4분)
+python -m sim.verify --only TC-07 TC-08
+```
+
+| 환경 변수 | 기본값 |
+|---|---|
+| `DASHBOARD_API_URL` | `http://localhost:8000` |
+| `SIM_MQTT_*` | 시뮬레이터와 같음 |

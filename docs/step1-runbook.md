@@ -8,7 +8,15 @@
 
 > 그림 속 화면은 2026-11-16에 새로 받은 레포에서 이 문서의 명령을 그대로 실행해 찍은 **실제 화면**이다.
 > 시각, 온도 같은 숫자와 사용자 이름(`user@PC`)은 내 화면과 다를 수 있다. **모양과 굵은 글자**가 같으면 성공이다.
-> 노란 글자(`← ...`)와 노란 테두리는 설명을 위해 덧붙인 것이다.
+> 노란 글자(`← ...`)와 노란 테두리는 설명을 위해 덧붙인 것이다. "설명 그림"이라고 적힌 그림은 따로 그린 그림이다.
+
+**step1 과제와 문서**
+
+| 과제 | 완성 기준 | 문서 |
+|---|---|---|
+| 워크로드 분석 | 구성도, 실행 조건(언어 · 런타임 · 포트), 데이터 저장 위치, 외부 설정 항목 | [워크로드 분석](workload-analysis.md) |
+| 테스트 환경 | WSL 2 Ubuntu에서 소스를 빌드하고 실행, 문서만 보고 같은 환경을 만듦 | **이 문서** (1장 준비 · 2장 띄우기) |
+| 테스트 시나리오 | 기능 확인 항목과 기대 결과, 이후 모든 단계에서 같은 시나리오로 확인 | [테스트 시나리오](test-scenarios.md) + 이 문서 3장 (3.10 자동 검증) |
 
 ---
 
@@ -36,7 +44,8 @@
 |---|---|---|
 | 1장 준비 (설치) | 30분쯤 | 안 함 |
 | 2장 띄우기 | 10분 | 3분 |
-| 3장 기능 확인 | 15분 | 15분 |
+| 3장 기능 확인 (눈으로 S1~S9) | 15분 | 15분 |
+| 3.10 자동 검증 (TC-01~16) | 5분 | 5분 |
 
 ### 0.2 무엇을 띄우는가
 
@@ -64,9 +73,9 @@
 
 ### 0.4 다 끝났는지 판단하는 기준
 
-아래 13개를 모두 체크하면 step1을 혼자 해낸 것이다.
+아래 16개를 모두 체크하면 step1을 혼자 해낸 것이다. (14 · 15 · 16은 준비 · 검증 순서상 다른 자리에서 체크한다)
 
-- [ ] 1. 자동 테스트 4묶음 통과 (8 · 27 · 24 · 11개)
+- [ ] 1. 자동 테스트 4묶음 통과 (8 · 28 · 24 · 11개)
 - [ ] 2. 프로그램 6개를 띄우고 각자 "이렇게 보이면 성공" 확인
 - [ ] 3. 브라우저 화면에 센서 6개가 "모두 정상"으로 보임
 - [ ] 4. 1회 튄 값(spike)은 알림 없음
@@ -79,12 +88,44 @@
 - [ ] 11. 센서 하나가 끊기면(drop) 15초 뒤 "지연", 60초 뒤 "응답 없음"
 - [ ] 12. 센서 전부가 끊기면 "수집 경로 장애"
 - [ ] 13. 모두 끄고 다시 켜서 같은 화면이 나옴
+- [ ] 14. WSL 2에서 Ubuntu가 돈다 (`VERSION 2`, 커널 이름에 `WSL2`) — 1.0 · 1.1
+- [ ] 15. 화면 프로그램 빌드 성공 (`✓ built in ...`) — 1.7
+- [ ] 16. 자동 검증 **16개 중 16개 통과** — 3.10
 
 ---
 
 ## 1. 준비하기 (처음 한 번만)
 
-Windows **시작 메뉴**에서 **Ubuntu**를 찾아 연다. 검은 창이 뜨고 맨 아래에 `이름@컴퓨터:~$` 같은 줄이 보이면 준비된 것이다.
+### 1.0 WSL 2와 Ubuntu 준비 (Windows에서)
+
+이 프로젝트는 Windows의 **WSL 2** 위 **Ubuntu**에서 돈다. 이미 Ubuntu를 쓰고 있었다면 맨 아래 "버전 확인"만 한다.
+
+![WSL 2 준비](images/runbook/wsl.png)
+
+**① 설치 (처음 한 번만)** — 시작 버튼에서 **PowerShell**을 찾아 마우스 오른쪽 → **관리자 권한으로 실행** → 아래를 붙여 넣는다:
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+설치가 끝나고 "다시 시작"하라는 말이 나오면 컴퓨터를 다시 시작한다. 그다음 시작 메뉴에서 **Ubuntu**를 열면 사용자 이름(영어 소문자)과 비밀번호를 정하라고 한다. 비밀번호는 쳐도 화면에 안 보이는 게 정상이다. 이 비밀번호는 앞으로 `sudo`가 물을 때 쓴다.
+
+**② 버전 확인** — PowerShell(관리자 아니어도 됨)에 붙여 넣는다:
+
+```powershell
+wsl -l -v
+```
+
+이렇게 보이면 성공 — **VERSION이 2** (이름은 `Ubuntu`처럼 다를 수 있다):
+
+```
+  NAME            STATE           VERSION
+* Ubuntu-24.04    Running         2
+```
+
+VERSION이 1이면 [P14](#p14-wsl-버전이-1이다). → **완료 기준 14번** (1.1에서 한 번 더 확인)
+
+이제부터는 **Ubuntu 창**에서 한다. Windows **시작 메뉴**에서 **Ubuntu**를 찾아 연다. 검은 창이 뜨고 맨 아래에 `이름@컴퓨터:~$` 같은 줄이 보이면 준비된 것이다.
 이 장의 명령은 모두 **이 창 하나**에서 차례로 실행한다.
 
 ### 1.1 Ubuntu와 Python 버전 확인
@@ -92,13 +133,14 @@ Windows **시작 메뉴**에서 **Ubuntu**를 찾아 연다. 검은 창이 뜨�
 ```bash
 lsb_release -ds
 python3 --version
+uname -r
 ```
 
 이렇게 보이면 성공 (숫자는 달라도 된다):
 
 ![Python 버전 확인](images/runbook/s-python.png)
 
-`Ubuntu 22.04` 이상, `Python 3.10` 이상이면 된다.
+`Ubuntu 22.04` 이상, `Python 3.10` 이상이면 된다. 세 번째 줄(`uname -r`)은 그림에 없지만, 내 화면에서는 **끝이 `microsoft-standard-WSL2`** 로 끝나야 한다 (예: `6.6.87.2-microsoft-standard-WSL2`). 그래야 WSL 2 안의 Ubuntu다.
 
 ### 1.2 필요한 프로그램 설치
 
@@ -258,6 +300,19 @@ npm install
 
 ![npm install](images/runbook/s-npm.png)
 
+이어서 화면 프로그램을 **빌드**한다 (소스를 브라우저가 바로 읽는 파일로 바꾸기). 실제 서비스(step2 이후)에서 쓰는 방식이라, 여기서 빌드가 되는지 먼저 확인해 둔다:
+
+```bash
+cd ~/iot-cloud/iot-app/services/web
+npm run build
+```
+
+이렇게 보이면 성공 — 맨 아래 **`✓ built in ...`**:
+
+![화면 빌드](images/runbook/s-build.png)
+
+빌드 결과는 `services/web/dist/` 폴더에 생긴다. 2장의 개발 서버(`npm run dev`)는 빌드 없이도 돌지만, 빌드가 실패하면 다음 단계에서 이미지를 만들 수 없다. → **완료 기준 15번**
+
 ### 1.8 자동 테스트로 설치 확인
 
 설치가 제대로 됐는지 프로그램이 스스로 검사한다 (아무것도 띄우지 않은 상태에서). 상자를 **통째로** 붙여 넣는다:
@@ -272,7 +327,7 @@ cd ~/iot-cloud/iot-app/services/dashboard-api && python -m pytest -q
 cd ~/iot-cloud/iot-app && python schema/validate_examples.py
 ```
 
-이렇게 보이면 성공 — **`8 passed`, `27 passed`, `24 passed`, `11 passed`**, `PASS` 4줄:
+이렇게 보이면 성공 — **`8 passed`, `28 passed`, `24 passed`, `11 passed`**, `PASS` 4줄:
 
 ![자동 테스트](images/runbook/s-tests.png)
 
@@ -479,6 +534,21 @@ curl -s localhost:8081/metrics | grep -E '^sensor_worker_(messages|failures)_tot
 ---
 
 ## 3. 기능 하나씩 확인하기 (시나리오 9개)
+
+확인할 항목과 기대 결과는 [테스트 시나리오 문서](test-scenarios.md)에 TC-01 ~ TC-16으로 정해 두었다. 이 장에서는 두 가지 방법으로 확인한다.
+
+| 방법 | 무엇 | 언제 |
+|---|---|---|
+| **눈으로 (S1 ~ S9)** | 시뮬레이터에 명령을 넣고 화면 · 알림을 직접 본다 | 처음 배울 때 |
+| **자동 검증 (3.10)** | 명령 한 줄로 TC-01 ~ TC-16을 차례로 실행하고 PASS/FAIL을 찍는다 | 매번, 그리고 다음 단계(step2 ~ 4)에서도 **같은 명령**으로 |
+
+눈으로 하는 S1 ~ S9가 어느 TC에 해당하는지:
+
+| 이 문서 | S1 | S2 | S3 | S4 | S5 | S6 | S7 | S8 | S9 |
+|---|---|---|---|---|---|---|---|---|---|
+| 테스트 시나리오 | TC-06 | TC-07 · 08 | TC-09 | TC-10 | TC-04 | TC-05 | TC-12 | TC-13 | TC-14 |
+
+(TC-01 · 02 · 03 · 15 · 16은 2.7 확인과 "화면에서 더 해 볼 것"의 API 설명서로 눈으로 볼 수 있고, 3.10 자동 검증이 모두 확인한다.)
 
 ### 3.0 확인하는 방법
 
@@ -841,7 +911,50 @@ resume all
 set all normal
 ```
 
-10초 뒤 브라우저가 다시 "센서 6개 모두 정상입니다"가 되면 시나리오 확인 끝.
+10초 뒤 브라우저가 다시 "센서 6개 모두 정상입니다"가 되면 눈으로 하는 확인 끝.
+
+### 3.10 자동 검증: 시나리오 16개를 한 번에
+
+[테스트 시나리오](test-scenarios.md)의 TC-01 ~ TC-16을 프로그램이 차례로 실행하고, 기대 결과와 같은지 **dashboard-api에 물어서** 확인한다. 자동 검증이 센서 역할을 직접 하므로 **시뮬레이터를 먼저 끈다.**
+
+**T6(시뮬레이터)** 에 입력:
+
+```
+quit
+```
+
+`$`가 나오면 **같은 T6** 에 붙여 넣는다:
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+cd simulator
+python -m sim.verify
+```
+
+약 4분 걸린다. TC-13 · TC-14에서 "약 70초 기다립니다"가 나오면 그대로 기다린다.
+최근 5분 안에 알림이 있었으면 (S1 ~ S9를 방금 했다면) 처음에 "N초 기다립니다"가 나오고 그만큼 더 걸린다. 알림 중복 방지(5분) 때문이다.
+
+이렇게 보이면 성공 — 줄마다 **`[PASS]`**, 맨 아래 **`결과: 16개 중 16개 통과`**:
+
+![자동 검증 결과](images/runbook/sc-verify.png)
+
+브라우저의 이상징후 목록에는 자동 검증이 일으킨 알림(TC-07 ~ TC-11)이 남는다:
+
+![자동 검증 뒤 화면](images/runbook/web-verified.png)
+
+`[FAIL]`이 있으면 [P15](#p15-자동-검증에-fail이-있다). → **완료 기준 16번**
+
+끝나면 센서가 모두 멈춘 상태다. 화면을 계속 보려면 **T6** 에서 시뮬레이터를 다시 켠다:
+
+```bash
+cd ~/iot-cloud/iot-app
+source .venv/bin/activate
+source local/env.local.sh
+cd simulator
+python -m sim --publisher mqtt
+```
 
 ### 화면에서 더 해 볼 것
 
@@ -939,12 +1052,12 @@ cd ~/iot-cloud/iot-app/services/dashboard-api && python -m pytest -q
 cd ~/iot-cloud/iot-app
 ```
 
-`8 passed`, `27 passed`, `24 passed`, `11 passed`가 나오면 성공 (합계 70개). 그림은 [1.8](#18-자동-테스트로-설치-확인)과 같다.
+`8 passed`, `28 passed`, `24 passed`, `11 passed`가 나오면 성공 (합계 71개). 그림은 [1.8](#18-자동-테스트로-설치-확인)과 같다.
 
 | 테스트 | 검사하는 것 |
 |---|---|
 | `local/tests` | 브리지, 대기 줄 · 장부 만들기 |
-| `simulator` | 시나리오, 메시지 형식이 약속(스키마)과 맞는지 |
+| `simulator` | 시나리오, 메시지 형식이 약속(스키마)과 맞는지, 자동 검증 목록이 TC-01 ~ 16과 맞는지 |
 | `sensor-worker` | 알림 판단(3번 연속, 악화, 복구), 중복 방지, 늦은 · 중복 메시지 |
 | `dashboard-api` | 끊김 판정, 그래프 기간, 오류 응답 |
 
@@ -1128,6 +1241,32 @@ node --version
 - 오타면 `알 수 없는 명령` / `알 수 없는 시나리오`가 나온다. `help`를 입력하면 목록이 나온다.
 - T6에 `$`가 보이면 시뮬레이터가 꺼진 것이다. 2.6 상자를 다시 붙여 넣는다.
 
+### P14. WSL 버전이 1이다
+
+`wsl -l -v`의 VERSION이 1이면, PowerShell(관리자)에 붙여 넣는다:
+
+```powershell
+wsl --set-default-version 2
+wsl --install -d Ubuntu-24.04
+```
+
+새로 생긴 **Ubuntu-24.04** 를 시작 메뉴에서 열어 사용자 이름 · 비밀번호를 정하고, 1.1부터 이 Ubuntu에서 한다. (예전 Ubuntu는 그대로 남는다)
+
+`wsl` 명령 자체가 없거나 "가상화를 사용하도록 설정"하라는 말이 나오면, Windows 업데이트를 모두 한 뒤 다시 한다.
+
+### P15. 자동 검증에 FAIL이 있다
+
+| 보이는 것 | 원인 | 해결 |
+|---|---|---|
+| 처음에 `dashboard-api(...)에 연결하지 못했습니다` | T4가 꺼짐 | 2.4 상자 |
+| 처음에 `MQTT 연결 실패` | Mosquitto가 꺼짐 | [P1](#p1-mqtt-연결-실패--mosquitto가-안-켜짐) |
+| 여러 TC가 FAIL, `연결 정상인 센서 0/6개` 등 | 브리지(T2) 또는 worker(T3)가 꺼짐 | T2 · T3 확인 후 다시 |
+| 결과가 들쑥날쑥, 값이 기대와 조금씩 다름 | **시뮬레이터가 켜져 있음** (둘이 같은 이름으로 연결해서 서로 끊음) | T6에서 `quit`, 다른 탭에도 시뮬레이터가 없는지 확인 후 다시 |
+| TC-07 · 08 · 10 · 11만 FAIL | 알림 쪽 문제 | T3에 오류가 있는지 확인. 없으면 5분 기다렸다 다시 |
+
+FAIL 줄 바로 아래 줄에 **실제로 나온 값과 기대한 값**이 적혀 있다. 그 줄을 보고 위 표에서 찾는다.
+
+
 ---
 
 ## 7. 용어 풀이
@@ -1135,6 +1274,9 @@ node --version
 | 용어 | 쉬운 말 |
 |---|---|
 | 터미널 | 글자로 컴퓨터에 명령하는 검은 창 |
+| WSL 2 | Windows 안에서 진짜 Linux(Ubuntu)를 돌리는 기능 |
+| 빌드 | 소스 코드를 실행 · 배포할 수 있는 결과물로 바꾸는 일 (화면: `npm run build` → `dist/`) |
+| 자동 검증 · TC | 정해 둔 확인 항목(TC = Test Case)을 프로그램이 차례로 실행해 PASS/FAIL을 알려 주는 것 (`python -m sim.verify`) |
 | 명령 | 터미널에 붙여 넣는 한 줄. Enter를 누르면 실행된다 |
 | `~` | 내 홈 폴더 (`/home/내이름`) |
 | `cd` | 폴더 이동 (`cd ~/iot-cloud/iot-app` = 프로젝트 폴더로 가기) |
@@ -1192,6 +1334,7 @@ source local/env.local.sh
 | `python local/check_sensors.py` | 센서별 연결 상태 (online · stale · offline) |
 | `python local/check_sensors.py summary` | 요약 (전체 끊김이면 `pipeline_down: True`) |
 | `python local/sqs_tool.py stats` | 대기 줄 · DLQ 건수 |
+| `cd simulator` → `python -m sim.verify` | 시나리오 TC-01 ~ 16 자동 검증 (시뮬레이터를 끄고, T6에서) |
 | `cat out/iot-rule-errors.jsonl` | 브리지에서 걸러진 메시지 |
 | `curl -s localhost:8081/metrics \| grep _total` | worker가 센 숫자들 |
 
@@ -1227,5 +1370,8 @@ source local/env.local.sh
 
 ### 8.5 더 알고 싶으면
 
+- 구성 · 실행 조건 · 저장 위치 · 설정 항목: [workload-analysis.md](workload-analysis.md)
+- 확인 항목과 기대 결과 (모든 단계 공통): [test-scenarios.md](test-scenarios.md)
+- 기능별 규칙: [functional-spec.md](functional-spec.md)
 - 왜 이렇게 만들었는지, 검증 결과: [step1-report.md](step1-report.md)
 - 각 프로그램 설명: `simulator/README.md`, `local/README.md`, `services/*/README.md`

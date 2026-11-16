@@ -6,7 +6,7 @@
 | 단계 | step1: 이미지 · 컨테이너 없이 로컬에서 모든 시나리오 실행 |
 | 기간 | 2026-11-15 ~ 2026-11-16 |
 | 저장소 | `goungbast251/iot-app` (main) |
-| 결과 | 시뮬레이터 → 수집 → 처리 → 저장 → 알림 → API → 화면까지 끝까지 동작, 자동 테스트 70개 통과 |
+| 결과 | 시뮬레이터 → 수집 → 처리 → 저장 → 알림 → API → 화면까지 끝까지 동작, 자동 테스트 71개 통과 (11/16 시나리오 자동 검증 추가 후), 시나리오 자동 검증 TC-01 ~ TC-16 통과 |
 
 ---
 
@@ -18,7 +18,7 @@ AWS 서비스는 11/19부터 쓸 수 있으므로, 각 서비스를 로컬 대�
 
 | 구성 요소 | 역할 | 코드(줄) | 테스트 |
 |---|---|---|---|
-| simulator | 가상 센서 6개, 실행 중 시나리오 전환 | 801 | 27 |
+| simulator | 가상 센서 6개, 실행 중 시나리오 전환, 시나리오 자동 검증 | 801 (+ verify.py) | 28 |
 | local | IoT Rule 대체 브리지, 로컬 AWS 초기화, 확인 도구 | 426 | 8 |
 | sensor-worker | SQS 소비 → 검증 · 저장 · 임계치 감지 · 알림 | 661 | 24 |
 | dashboard-api | 대시보드용 읽기 API (FastAPI) | 374 | 11 |
@@ -329,13 +329,13 @@ flowchart TD
 
 ## 7. 검증 결과
 
-### 7.1 자동 테스트: 70개 통과
+### 7.1 자동 테스트: 71개 통과
 
 가짜 AWS(moto `mock_aws`)를 메모리에 만들어 실행하므로 아무것도 띄우지 않아도 된다.
 
 | 테스트 | 개수 | 주요 검사 항목 |
 |---|---|---|
-| `simulator/tests` | 27 | 시나리오별 동작, seq 증가 · 재시작, 콘솔 명령, **생성 메시지가 실제 스키마 파일을 통과하는지(계약 테스트)** |
+| `simulator/tests` | 28 | 시나리오별 동작, seq 증가 · 재시작, 콘솔 명령, **생성 메시지가 실제 스키마 파일을 통과하는지(계약 테스트)** |
 | `local/tests` | 8 | 브리지(`received_at`, JSON 아님 → 에러 로그), 큐 4일 · DLQ 3회, 테이블 6개 · TTL, 임계치 초기값 보존, 실제 AWS 보호 |
 | `services/sensor-worker/tests` | 24 | 알림 전환 8가지 경우, 연속 3회, 악화 · 복구, 습도 하한, 중복 방지 5분, 늦은 · 중복 메시지, SNS 실패 후 재전달 복구, burst 같은 ms, SQS 삭제 · 재전달 |
 | `services/dashboard-api/tests` | 11 | 끊김 판정 · 수집 경로 장애, 그래프 시간 범위, 전체 센서 그래프 한 번에, UTC 날짜 경계를 넘는 조회, 404 · 422, 지표 · CORS · API 문서 |
@@ -427,7 +427,7 @@ cd simulator && python -m sim --publisher mqtt               # 6: 시뮬레이�
 | `drop humidity-r02-01` | 15초 뒤 지연, 60초 뒤 응답 없음 |
 | `drop all` 후 1분 | 수집 경로 장애 배너 |
 
-테스트: `python -m pytest -q` (simulator, local/tests, services/sensor-worker, services/dashboard-api 각각, 합계 70개)
+테스트: `python -m pytest -q` (simulator, local/tests, services/sensor-worker, services/dashboard-api 각각, 합계 71개)
 
 ---
 

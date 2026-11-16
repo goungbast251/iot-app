@@ -5,7 +5,7 @@
 | 대상 | `iot-app` 레포 main (2026-11-16 기준, 커밋 `807990c` 이후) |
 | 구현 단계 | step1(로컬 직접 실행) · step2(Docker 컨테이너) 완료. step2.5 · step3 · step4는 **예정** |
 | 근거 | 이 문서의 숫자와 규칙은 모두 레포의 코드 · 설정 파일에서 확인한 값이다. 각 기능 끝의 "근거 파일"에 위치를 적었다 |
-| 함께 볼 문서 | [step1 보고서](step1-report.md), [step1 안내서](step1-runbook.md), [step2 안내서](step2-runbook.md) |
+| 함께 볼 문서 | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [step1 보고서](step1-report.md), [step1 안내서](step1-runbook.md), [step2 안내서](step2-runbook.md) |
 
 ---
 
@@ -857,7 +857,7 @@ step4: EKS Auto Mode, 2개 가용 영역, KEDA 자동 확장, ALB, Grafana.
 
 | 기능 | 코드 | 자동 테스트 | 시나리오 · 실행 확인 |
 |---|---|---|---|
-| F-01 | `simulator/sim/*.py`, `simulator/config/sensors.yaml` | `simulator/tests/test_simulator.py` 21개 함수 (27건) | 안내서 2.6 · 3.9, S1~S9 입력 |
+| F-01 | `simulator/sim/*.py`, `simulator/config/sensors.yaml` | `simulator/tests/test_simulator.py` 22개 함수 (28건) | 안내서 2.6 · 3.9, S1~S9 입력 |
 | F-02 | `local/rule_bridge.py`, `local/init_aws.py`, `sensor-worker/app/main.py` | `test_transform_adds_received_at`, `test_transform_rejects_non_object`, `test_bridge_forwards_json_and_logs_errors`, `test_init_creates_queue_with_dlq`, `test_worker_deletes_processed_and_keeps_failed` | S5(규칙 에러), step2 5.3 |
 | F-03 | `sensor-worker/app/processor.py`, `schema/telemetry.v1.json` | `test_invalid_is_dropped_without_writes`, `test_invalid_scenario_fails_real_schema`, `schema/validate_examples.py` | S5 |
 | F-04 | `sensor-worker/app/store.py`, `processor.py` | `test_normal_writes_state_and_reading`, `test_stale_message_ignored_but_history_kept`, `test_duplicate_counts_once`, `test_burst_same_ms_keeps_every_reading` | S6, S7 |
@@ -868,7 +868,7 @@ step4: EKS Auto Mode, 2개 가용 영역, KEDA 자동 확장, ALB, Grafana.
 | F-09 | `services/web/src/*` | 없음 (화면 확인) | 안내서 화면 그림 전부 |
 | F-10 | `sensor-worker/app/main.py`, `metrics.py`, `dashboard-api/app/main.py` | `test_health_metrics_cors` | 안내서 3.10 |
 
-테스트 파일별 개수 (실행 기준): local 8 · simulator 27 · sensor-worker 24 · dashboard-api 11 = **70개 모두 통과**. 함수 수보다 많은 것은 같은 테스트를 여러 입력으로 돌리기 때문이다.
+테스트 파일별 개수 (실행 기준): local 8 · simulator 28 · sensor-worker 24 · dashboard-api 11 = **71개 모두 통과**. 이와 별도로 시나리오 자동 검증(`python -m sim.verify`)이 TC-01 ~ TC-16을 실제 실행 환경에서 확인한다 ([테스트 시나리오](test-scenarios.md)). 함수 수보다 많은 것은 같은 테스트를 여러 입력으로 돌리기 때문이다.
 
 ---
 

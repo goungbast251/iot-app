@@ -237,3 +237,10 @@ def test_console_thread_reads_stream(sim):
     t.join(timeout=2)
     assert sim.runtimes[T].scenario == "drift"
     assert sim.stop_event.is_set()
+
+
+def test_verify_plan_is_complete():
+    """자동 검증(python -m sim.verify)의 시나리오 목록이 TC-01 ~ TC-16을 빠짐없이 가리킨다."""
+    from sim.verify import Run
+    assert [tc for tc, _, _ in Run.PLAN] == [f"TC-{i:02d}" for i in range(1, 17)]
+    assert all(callable(getattr(Run, fn)) for _, _, fn in Run.PLAN)
