@@ -5,6 +5,7 @@
 ## 결과 보고서
 
 - [step1: 컨테이너 없이 로컬에서 전체 흐름 구현 · 검증](docs/step1-report.md)
+- [step1 실행 안내서: 이 문서만 보고 혼자 따라 하기](docs/step1-runbook.md)
 
 ## 로컬 실행 (step1)
 

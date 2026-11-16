@@ -1,5 +1,7 @@
 # local: step1 로컬 실행 환경 (컨테이너 없이)
 
+> 처음부터 혼자 따라 하려면 [docs/step1-runbook.md](../docs/step1-runbook.md)를 본다 (설치 → 실행 → 시나리오 확인 → 문제 해결).
+
 AWS 서비스와 IoT Rule을 로컬에서 대신한다. 실제 AWS(step3~4)에서는 이 폴더를 쓰지 않는다.
 
 | 실제 AWS | step1 로컬 대체 |
