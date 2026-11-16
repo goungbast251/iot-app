@@ -14,6 +14,7 @@
 #
 # 결과: out/measure/<이름>/times.tsv (시간표), logs/<이미지>-<경우>.log (빌드 기록, CACHED 줄 확인용)
 # 주의: (a)마다 docker builder prune -af 로 "빌드 캐시"를 지운다 (이미지는 지우지 않는다).
+# 일부 이미지만: IMAGES="sensor-worker dashboard-api web" bash docker/measure.sh  (이름에서 iot- 뺀 것)
 # 빌드에 추가 옵션이 필요하면 BUILD_OPTS="--network host ..." bash docker/measure.sh
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,6 +24,7 @@ OUT="$HERE/out/measure/$NAME"
 mkdir -p "$OUT/logs"
 TSV="$OUT/times.tsv"
 read -r -a OPTS <<< "${BUILD_OPTS:-}"
+IMAGES_ENV="${IMAGES:-}"   # 아래에서 IMAGES를 표로 다시 쓰므로 먼저 받아 둔다
 
 # 이미지 이름 | Dockerfile | (c)에서 바꿀 소스 파일 | (c)에 붙일 주석
 IMAGES=(
@@ -62,8 +64,10 @@ build() {
 }
 
 printf '이미지\t(a) 처음\t(b) 변경 없음\t(c) 소스 한 줄\t(d) 부품 목록\t(c) CACHED 단계\t크기\n' > "$TSV"
+ONLY=" $IMAGES_ENV "
 for row in "${IMAGES[@]}"; do
   IFS='|' read -r img df src mark <<< "$row"
+  if [ "$ONLY" != "  " ] && [[ "$ONLY" != *" ${img#iot-} "* ]]; then continue; fi
   lst=$(list_file "$img")
   echo "== $img"
   docker builder prune -af > /dev/null
