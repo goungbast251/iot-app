@@ -6,7 +6,7 @@ moto 서버(step1) · ElasticMQ · DynamoDB Local(step2)은 메모리에만 저�
   - iot-ingest-queue: 보관 4일, 3번 받고도 삭제되지 않으면 DLQ로 (maxReceiveCount 3)
   - iot-ingest-dlq:   보관 14일
   - iot-alert-topic:  SNS 알림 토픽
-  - DynamoDB 테이블 6개 (온디맨드, 상태 테이블은 TTL)
+  - DynamoDB 테이블 6개 (온디맨드, 측정 이력 · 알림 중복 방지 테이블은 TTL)
   - iot_thresholds 초기값: services/sensor-worker/thresholds.json (이미 있는 항목은 덮어쓰지 않음)
 로컬 전용:
   - iot-alert-inbox: SNS를 구독하는 SQS 큐. 실제 Slack · 이메일 대신 알림을 여기서 확인한다

@@ -4,6 +4,8 @@
 
 ## 결과 보고서
 
+- [기능명세서: 무엇을 하는지, 언제 어떻게 동작하는지, 어떻게 확인하는지](docs/functional-spec.md)
+
 - [step1: 컨테이너 없이 로컬에서 전체 흐름 구현 · 검증](docs/step1-report.md)
 - [step1 실행 안내서: 이 문서만 보고 혼자 따라 하기](docs/step1-runbook.md)
 - [step2 실행 안내서: 같은 시스템을 Docker 컨테이너로 띄우기](docs/step2-runbook.md)
