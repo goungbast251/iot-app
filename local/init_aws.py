@@ -1,6 +1,7 @@
 """로컬 AWS 대체물(moto 서버)에 큐 · 토픽 · 테이블을 만든다. 여러 번 실행해도 안전(idempotent).
 
-moto 서버는 메모리에만 저장하므로 재시작할 때마다 다시 실행해야 한다.
+moto 서버(step1) · ElasticMQ · DynamoDB Local(step2)은 메모리에만 저장하므로 재시작할 때마다 다시 실행해야 한다.
+서비스별 대상은 boto3 표준 변수 AWS_ENDPOINT_URL_SQS / _SNS / _DYNAMODB가 있으면 그것, 없으면 AWS_ENDPOINT_URL.
 실제 AWS 설정과 같게 맞춘다:
   - iot-ingest-queue: 보관 4일, 3번 받고도 삭제되지 않으면 DLQ로 (maxReceiveCount 3)
   - iot-ingest-dlq:   보관 14일
@@ -110,17 +111,21 @@ def main() -> int:
         return 2
 
     sqs, sns = boto3.client("sqs"), boto3.client("sns")
+    # SNS가 SQS로 배달하려면 받는 큐가 SNS와 같은 서버에 있어야 한다.
+    # step2처럼 SNS(moto)와 SQS(ElasticMQ)가 다른 컨테이너면 알림함은 SNS 쪽에 만든다.
+    inbox_sqs = boto3.client("sqs", endpoint_url=os.getenv("AWS_ENDPOINT_URL_SNS") or None)
     r = create_resources(
         sqs, sns,
         os.getenv("INGEST_QUEUE_NAME", "iot-ingest-queue"),
         os.getenv("INGEST_DLQ_NAME", "iot-ingest-dlq"),
         os.getenv("ALERT_TOPIC_NAME", "iot-alert-topic"),
     )
-    inbox = create_alert_inbox(sqs, sns, r["topic_arn"])
+    inbox = create_alert_inbox(inbox_sqs, sns, r["topic_arn"])
     created = create_tables(boto3.client("dynamodb"))
     seeded = seed_thresholds(boto3.resource("dynamodb").Table("iot_thresholds"))
 
-    print(f"endpoint   {endpoint}")
+    for svc in ("SQS", "SNS", "DYNAMODB"):
+        print(f"{svc.lower():<10} {os.getenv('AWS_ENDPOINT_URL_' + svc) or endpoint}")
     print(f"queue      {r['queue_url']}  (보관 4일, maxReceiveCount {MAX_RECEIVE_COUNT})")
     print(f"dlq        {r['dlq_url']}")
     print(f"sns topic  {r['topic_arn']}")

@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 
-URL = "http://localhost:8000/api/sensors"
+URL = os.getenv("DASHBOARD_API_URL", "http://localhost:8000") + "/api/sensors"
 
 
 def main() -> int:
@@ -19,10 +20,10 @@ def main() -> int:
         with urllib.request.urlopen(URL, timeout=5) as r:
             data = json.load(r)
     except urllib.error.HTTPError as e:
-        print(f"dashboard-api 오류 {e.code}: T4 터미널의 오류 마지막 줄을 확인하세요", file=sys.stderr)
+        print(f"dashboard-api 오류 {e.code}: dashboard-api 로그의 마지막 줄을 확인하세요", file=sys.stderr)
         return 1
     except OSError as e:
-        print(f"dashboard-api(:8000)에 연결하지 못했습니다: {e}. T4가 켜져 있는지 확인하세요", file=sys.stderr)
+        print(f"dashboard-api(:8000)에 연결하지 못했습니다: {e}. dashboard-api가 켜져 있는지 확인하세요", file=sys.stderr)
         return 1
     if len(sys.argv) > 1 and sys.argv[1] == "summary":
         print(data["summary"])

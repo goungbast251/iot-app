@@ -6,8 +6,10 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-# 레포 안에서 실행할 때의 기본 위치 (컨테이너에서는 SCHEMA_PATH로 지정)
-_DEFAULT_SCHEMA = Path(__file__).resolve().parents[3] / "schema" / "telemetry.v1.json"
+# 레포 안에서 실행할 때의 기본 위치 (컨테이너에서는 SCHEMA_PATH로 지정).
+# 컨테이너(/app/app/config.py)처럼 폴더가 얕으면 parents[3]이 없으므로 그때는 /app/schema
+_HERE = Path(__file__).resolve()
+_DEFAULT_SCHEMA = (_HERE.parents[3] if len(_HERE.parents) > 3 else Path("/app")) / "schema" / "telemetry.v1.json"
 
 
 @dataclass(frozen=True)

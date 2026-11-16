@@ -69,7 +69,7 @@ def main() -> int:
         print("AWS_ENDPOINT_URL이 비어 있습니다 (source local/env.local.sh)", file=sys.stderr)
         return 2
     ddb = boto3.resource("dynamodb")
-    {"state": lambda: state(ddb), "alerts": lambda: alerts(boto3.client("sqs")),
+    {"state": lambda: state(ddb), "alerts": lambda: alerts(boto3.client("sqs", endpoint_url=os.getenv("AWS_ENDPOINT_URL_SNS") or None)),
      "anomalies": lambda: anomalies(ddb), "thresholds": lambda: thresholds(ddb)}[args.what]()
     return 0
 

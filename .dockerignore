@@ -1,0 +1,9 @@
+# 이미지에 넣지 않을 것 (빌드 컨텍스트에서 뺌)
+.git
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+out
+docs
