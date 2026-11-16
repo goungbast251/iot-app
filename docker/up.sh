@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 컨테이너 띄우기 (시뮬레이터 빼고 9개). 레포 맨 위에서: bash docker/up.sh
-# 기본 태그는 지금 단계(step2.1). step2 이미지와 비교: IMAGE_TAG=step2 bash docker/up.sh
+# 기본 태그는 지금 단계(step2.2). step2 이미지와 비교: IMAGE_TAG=step2 bash docker/up.sh
 # 레지스트리에 올린 이미지로 띄우기: IMAGE_PREFIX=goungbast251/ bash docker/up.sh   (Docker Hub)
 # 시뮬레이터는 명령을 입력받으므로 다른 터미널에서 따로 띄운다 (docs/step2-runbook.md 2.6)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 E=(--network iot-net --env-file docker/env.docker)
-P="${IMAGE_PREFIX:-}"           # 비우면 내 컴퓨터에서 만든 이미지 (iot-...:step2.1)
-T="${IMAGE_TAG:-step2.1}"
+P="${IMAGE_PREFIX:-}"           # 비우면 내 컴퓨터에서 만든 이미지 (iot-...:step2.2)
+T="${IMAGE_TAG:-step2.2}"
 # web 컨테이너 포트: step2 이미지는 80(root), step2.1부터는 8080(비루트). 내 컴퓨터 쪽은 둘 다 8080
 if [ "$T" = step2 ]; then WEB_PORT=80; else WEB_PORT=8080; fi
 

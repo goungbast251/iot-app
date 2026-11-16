@@ -1,7 +1,8 @@
 # web 이미지
 # Node 22 이미지 하나에서 화면 파일을 만들고(build), 같은 이미지의 Vite 미리보기 서버로 보여 준다.
 # step2.1: root가 아닌 node 사용자(UID 1000)로 실행, 포트 8080
-# step2.2: 명령 순서 — 부품 목록(package.json · package-lock.json) → npm ci → 소스 → npm run build
+# step2.2: ① 명령 순서 — 부품 목록(package.json · package-lock.json) → npm ci → 소스 → npm run build
+#          ② 빌드 캐시 마운트 — npm이 내려받은 파일을 빌드 사이에 다시 씀
 # 일부러 고치지 않은 것: 빌드 도구가 그대로 남는 한 단계 구조 · 바탕 이미지(→ step2.3에서 nginx로 나눔)
 # 빌드: 레포 맨 위에서  docker build -f services/web/Dockerfile -t iot-web:step2.2 .
 
@@ -16,7 +17,10 @@ EXPOSE 8080
 #   두 파일 내용이 그대로면 npm ci는 CACHED(다시 하지 않음) → 화면 코드만 고치면 설치를 건너뛴다
 COPY services/web/package.json services/web/package-lock.json /app/
 # npm ci: package-lock.json에 적힌 버전 그대로 설치 → 어디서 빌드해도 같은 결과
-RUN npm ci
+# step2.2 ②: 빌드 캐시 마운트 — npm이 내려받은 파일(/root/.npm)을 이미지 밖에 두고 다음 빌드에서 다시 쓴다
+#   부품 목록이 바뀌어 npm ci를 다시 해도 이미 받은 부품은 내려받지 않는다 (root로 실행되므로 USER 줄보다 위)
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci
 
 # step2.1: vite preview는 시작할 때 설정 파일을 변환해 node_modules/.vite-temp에 임시로 쓴다
 #   (안 하면 EACCES: permission denied로 꺼짐) → 이 폴더만 node 사용자 것으로 미리 만든다
