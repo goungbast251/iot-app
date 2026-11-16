@@ -95,7 +95,7 @@
 | 장부 (DynamoDB) | moto 서버 | DynamoDB Local 컨테이너 | AWS DynamoDB |
 | 알림 (SNS) | moto 서버 → 로컬 알림함 큐 | moto 컨테이너 → 로컬 알림함 큐 | SNS → 이메일, SNS → Amazon Q Developer → Slack |
 | worker · api | Python 직접 실행 | 이미지 `iot-sensor-worker:step2` · `iot-dashboard-api:step2` | Kubernetes Pod (step3: EC2, step4: EKS) |
-| web | Vite 개발 서버 (5173) | nginx 컨테이너 (8080) | nginx Pod + 로드밸런서 |
+| web | Vite 개발 서버 (5173) | Vite 미리보기 서버 컨테이너 (8080, step2.3에서 nginx) | nginx Pod + 로드밸런서 |
 
 근거 파일: `local/env.local.sh`, `docker/env.docker`, `docker/up.sh`
 
@@ -847,7 +847,7 @@ API 설명서 화면 (`/api/docs`):
 
 ### 7.5 예정 비기능 요구사항
 
-step2.1: root가 아닌 사용자로 실행. step2.2: 빌드 속도(명령 순서, 빌드 캐시). step2.3: 이미지 크기(멀티 스테이지, 베이스 이미지, 빌드 컨텍스트 제외; 지금 dashboard-api 304MB, sensor-worker 251MB, local 247MB, simulator 196MB, web 74MB). step2.4: Compose로 APP · DB 함께 실행. 자세히는 [단계별 계획](roadmap.md).
+step2.1: root가 아닌 사용자로 실행. step2.2: 빌드 속도(명령 순서, 빌드 캐시). step2.3: 이미지 크기(멀티 스테이지, 베이스 이미지, 빌드 컨텍스트 제외; 지금 step2 이미지는 공식 기본판 바탕이라 각 1.6 ~ 1.8GB). step2.4: Compose로 APP · DB 함께 실행. 자세히는 [단계별 계획](roadmap.md).
 step3: EC2 위 Kubernetes, 실제 AWS 서비스, IAM 사용자 키를 Kubernetes Secret으로.
 step4: EKS Auto Mode, 2개 가용 영역, KEDA 자동 확장, ALB, Grafana.
 

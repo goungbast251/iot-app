@@ -7,7 +7,7 @@
 | 단계 | 내용 | 핵심 산출물 | 상태 |
 |---|---|---|---|
 | step1 | 로컬 직접 실행 (이미지 · 컨테이너 없음) | [워크로드 분석](workload-analysis.md), [테스트 시나리오](test-scenarios.md), [안내서](step1-runbook.md) | 완료 (11/16) |
-| step2 | Docker 이미지 · 컨테이너 (`docker run`, compose 없음) | Dockerfile 5개, `.dockerignore`, HEALTHCHECK, 레지스트리 push(linux/amd64), [안내서](step2-runbook.md) | 완료 (11/16) |
+| step2 | Docker 이미지 · 컨테이너 (`docker run`, compose 없음), 2.1 ~ 2.4 작업은 하지 않은 기본 형태 | Dockerfile 5개(줄별 설명), 최소 `.dockerignore`(비밀 정보 등), HEALTHCHECK, 레지스트리 push(linux/amd64), [안내서](step2-runbook.md) | 완료 (11/16) |
 | **step2.1** | root가 아닌 사용자로 실행 | 컨테이너 안의 실행 사용자 확인 결과 | 다음 |
 | **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계 | |
 | **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표 | |
@@ -21,7 +21,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 ### 공통 규칙
 
-- **기준선(개선 전)** = step2 이미지 (태그 `:step2`). 단계마다 새 태그를 붙여 나란히 비교한다: `:step2.1`, `:step2.2`, `:step2.3`. 개선이 쌓이므로 각 단계의 "개선 전"은 바로 앞 단계다.
+- **기준선(개선 전)** = step2 이미지 (태그 `:step2`). step2는 2.1 ~ 2.4의 작업을 하나도 하지 않은 기본 형태다: root 실행, 소스 먼저 복사, 공식 기본판 바탕 이미지(`python:3.12`, `node:22`), web 한 단계(Vite 미리보기), 최소 `.dockerignore`, `docker run`. 단계마다 새 태그를 붙여 나란히 비교한다: `:step2.1`, `:step2.2`, `:step2.3`. 개선이 쌓이므로 각 단계의 "개선 전"은 바로 앞 단계다.
 - **측정은 같은 컴퓨터에서, 명령 한 줄로** 다시 잴 수 있게 스크립트(`docker/measure.sh`)로 만든다. 표에는 측정한 컴퓨터와 날짜를 적는다.
 - 단계마다 확인할 것: 이미지 5개 빌드 → 띄우기 → 상태 `healthy` → **자동 검증 16/16**.
 - 안내서는 지금처럼 비전공자가 명령을 복사해 붙여 넣기만 하면 같은 결과가 나오게 쓰고, 실제 화면 그림을 넣는다.
@@ -33,10 +33,10 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 |---|---|
 | 왜 | 컨테이너가 뚫려도 root 권한을 갖지 못하게. Kubernetes(step3 · 4)의 `runAsNonRoot` 정책을 미리 통과하기 위해 |
 | Python 이미지 4개 | 전용 사용자(UID 10001)를 만들고 `USER 10001`. 숫자로 적어야 Kubernetes가 비루트인지 판단할 수 있다. 앱 파일은 root 소유 · 읽기 전용으로 둔다 |
-| web (nginx) | nginx는 80번 포트에 root가 필요하다 → 비루트용 nginx 이미지(`nginxinc/nginx-unprivileged`)로 바꾸고 컨테이너 포트를 **8080**으로. 브라우저 주소 `localhost:8080`은 그대로, 실행 명령은 `-p 8080:8080`으로 바뀐다 |
-| 영향 받는 곳 | Dockerfile 5개, `services/web/nginx.conf`(listen 8080), `docker/up.sh`, HEALTHCHECK 주소, step2 안내서의 web 명령 |
+| web | step2의 web은 node 이미지 하나(Vite 미리보기 서버, 80번 포트)다. 1024 아래 포트는 root가 필요하므로 node 이미지의 기본 사용자 `node`(UID 1000)로 바꾸고 컨테이너 포트를 **8080**으로. 브라우저 주소 `localhost:8080`은 그대로, 실행 명령은 `-p 8080:8080`으로 바뀐다 |
+| 영향 받는 곳 | Dockerfile 5개, `docker/up.sh`, web HEALTHCHECK 주소, step2 안내서의 web 명령 |
 | 자료에 남길 것 | **실행 사용자 확인 결과**: 컨테이너 10개 각각 `docker exec <이름> id`, `docker inspect --format '{{.Config.User}}'` 결과를 **적용 전 · 후 표**로. root로 파일 쓰기가 막히는지(예: `/app`에 파일 만들기 → Permission denied)도 한 줄 |
-| 완료 기준 | 우리 이미지 5개 모두 `uid=10001`(web은 nginx 사용자), 상태 healthy, 자동 검증 16/16 |
+| 완료 기준 | 우리 이미지 5개 모두 root 아님(Python 4개 `uid=10001`, web `uid=1000`), 상태 healthy, 자동 검증 16/16 |
 
 ### step2.2 이미지 빌드 속도 최적화
 
@@ -53,13 +53,13 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 | 방법 | 하는 것 | 비교 대상 |
 |---|---|---|
-| ① 베이스 이미지 선택 | `python:3.12-slim`(지금) vs `python:3.12-alpine` vs `python:3.12`(전체판, 비교용). 실제로 빌드 · 실행 · 자동 검증까지 되는 것 중 가장 작은 것을 고른다. web은 `nginx` vs `nginx-unprivileged` 알파인판 | 이미지 크기, 빌드 시간, 동작 여부 |
-| ② 멀티 스테이지 | Python: 1단계에서 가상환경(`/opt/venv`)에 부품을 설치하고, 2단계에는 그 가상환경과 소스만 복사 (pip · 설치 찌꺼기 제외). web: 이미 적용 → "적용 안 한 버전"(node 이미지 하나로 빌드 · 서빙)을 따로 만들어 비교 | 이미지 크기 |
-| ③ 빌드 컨텍스트 제외 | `.dockerignore` (step2에서 적용) → "없는 버전"과 비교 | 보내는 재료 크기, 이미지 안 파일 수 · 크기, 빌드 시간 |
+| ① 베이스 이미지 선택 | `python:3.12`(지금, 공식 기본판) vs `python:3.12-slim` vs `python:3.12-alpine`. 실제로 빌드 · 실행 · 자동 검증까지 되는 것 중 가장 작은 것을 고른다. web은 `node:22` vs `node:22-alpine`(빌드용), 서빙은 ②의 nginx | 이미지 크기, 빌드 시간, 동작 여부 |
+| ② 멀티 스테이지 | Python: 1단계에서 가상환경(`/opt/venv`)에 부품을 설치하고, 2단계에는 그 가상환경과 소스만 복사 (pip 캐시 · 설치 찌꺼기 제외). web: 1단계 node에서 빌드 → 2단계 비루트 nginx(`nginxinc/nginx-unprivileged`, 8080)에 화면 파일만. 서빙도 개발용 미리보기 서버에서 운영용 nginx로 바뀐다 | 이미지 크기 |
+| ③ 빌드 컨텍스트 제외 | step2의 `.dockerignore`는 비밀 정보 · `.git` · `.venv` · `node_modules`만 뺀다 → 테스트 코드 · 문서 · 캐시 · 개발용 부품 목록 · Docker 파일까지 넓혀 비교 | 보내는 재료 크기, 이미지 안 파일 수 · 크기, 빌드 시간 |
 | 자료에 남길 것 | **방법별 개선 전후 빌드 시간 · 이미지 크기 비교표** (이미지 5개 × 방법 ①②③ × 전/후), 고른 베이스 이미지와 이유 |
 | 완료 기준 | 이미지 5개 모두 step2보다 작음, 비루트 · healthy 유지, 자동 검증 16/16 |
 
-> step2에서 이미 적용한 web 멀티 스테이지와 `.dockerignore`는 "적용 안 한 버전"을 일부러 만들어 같은 컴퓨터에서 재고, 그 숫자를 "개선 전"으로 쓴다.
+> step2는 위 방법을 하나도 쓰지 않은 기본 형태(전체판 바탕 이미지, 한 단계, 최소 `.dockerignore`)로 만들어 두었다. 그래서 step2(또는 바로 앞 단계) 이미지가 그대로 "개선 전"이 된다.
 
 ### step2.4 Compose로 APP · DB 함께 실행
 

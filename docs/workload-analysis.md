@@ -57,7 +57,7 @@
 | web | Node.js **22.12 이상** (`package.json` engines) | react ^19.2 · vite ^8 · @vitejs/plugin-react ^6 | 개발: `npm run dev` / 빌드: `npm run build` | **5173** (개발 서버) | 없음 |
 
 - **언어 버전 근거:** Python 코드가 `str | None` 같은 3.10 문법을 쓴다. Node는 `services/web/package.json`의 `"engines": {"node": ">=22.12.0"}`.
-- **확인한 실제 버전:** 이 문서를 만든 환경에서 Python 3.13 · Node 22.23 · boto3 1.44 · fastapi 0.163 · uvicorn 0.54 · moto 5.2 · paho-mqtt 2.2 · vite 8.3. 컨테이너(step2)는 Python 3.12 · Node 22 · nginx 1.27.
+- **확인한 실제 버전:** 이 문서를 만든 환경에서 Python 3.13 · Node 22.23 · boto3 1.44 · fastapi 0.163 · uvicorn 0.54 · moto 5.2 · paho-mqtt 2.2 · vite 8.3. 컨테이너(step2)는 `python:3.12` · `node:22` 공식 기본판.
 - **OS:** WSL 2 위 Ubuntu 22.04 이상 (기본 Python이 3.10 이상인 버전).
 - **빌드가 필요한 것:** web만 (`npm run build` → `services/web/dist/`의 정적 파일). Python은 빌드 없이 부품 설치(`pip install`)만 한다.
 
@@ -178,7 +178,7 @@
 | 설정은 환경 변수 | 위 5장 | 이미지는 하나, 환경마다 값만 바꿈 (step2: `--env-file`) |
 | 상태 확인 주소 | worker `/healthz`(90초 안에 대기 줄 확인 못 하면 503), API `/healthz` | Kubernetes liveness · readiness 검사에 그대로 사용 |
 | 안전한 종료 | worker는 종료 신호(SIGTERM)를 받으면 받은 묶음까지 처리하고 멈춘다 (최대 20초 대기) | Pod 종료 유예 시간 30초 이상 |
-| 포트 | worker 8081(로컬) / 8080(기본), API 8000, web 80(nginx) | 컨테이너 포트 · 서비스 정의 |
+| 포트 | worker 8081(로컬) / 8080(기본), API 8000, web 80(step2) → 8080(step2.1부터, 비루트) | 컨테이너 포트 · 서비스 정의 |
 | 확장 기준 | 대기 줄에 쌓인 수 | worker 자동 확장(KEDA, 예정) |
 | 순서 의존 | 큐 · 테이블이 먼저 있어야 함 | 초기화를 배포 전에 (AWS에서는 미리 만들어 둠) |
-| web 빌드 | Node로 빌드한 정적 파일만 필요 | 이미지는 node로 빌드 → nginx만 남김 (step2에서 적용) |
+| web 빌드 | Node로 빌드한 정적 파일만 필요 | step2는 node 이미지 하나에 빌드 도구까지 남김 → step2.3에서 node로 빌드 · nginx만 남김 |

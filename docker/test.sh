@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 자동 테스트를 일회용 컨테이너 안에서 실행 (내 컴퓨터에 Python 부품을 설치하지 않아도 됨)
 # 레포 맨 위에서:
-#   docker run --rm -v "$PWD":/src:ro -w /src python:3.12-slim bash docker/test.sh
+#   docker run --rm -v "$PWD":/src:ro -w /src python:3.12 bash docker/test.sh
 set -e
 export PYTHONDONTWRITEBYTECODE=1
 echo "부품 설치 중 (1분쯤)..."

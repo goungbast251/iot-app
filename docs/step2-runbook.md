@@ -77,7 +77,7 @@ step1과 비교하면:
 | 장부 (= DynamoDB) | moto 서버 | `dynamodb` 컨테이너 (AWS가 만든 공개 이미지) |
 | 알림 (= SNS) | moto 서버 | `moto` 컨테이너 (알림 용도로만) |
 | 브리지 · worker · API · 시뮬레이터 | `python ...`로 직접 실행 | 우리가 만든 이미지로 컨테이너 실행 |
-| 화면 | `npm run dev` (개발용 서버) | `web` 컨테이너 (nginx, 운영과 같은 방식) |
+| 화면 | `npm run dev` (개발용 서버) | `web` 컨테이너: 빌드한 화면 파일을 Vite 미리보기 서버로 (step2.3에서 nginx로 바꿈) |
 | 확인 도구 | 내 컴퓨터의 Python | `tools` 컨테이너 안에서 실행 (`docker exec tools ...`) |
 | 설정 | `source local/env.local.sh` | `--env-file docker/env.docker` |
 | 터미널 탭 | 7개 | **2개** |
@@ -107,7 +107,7 @@ step1과 비교하면:
 - [ ] 8. 모두 지우고 스크립트 한 줄로 다시 띄워 같은 화면이 나옴
 - [ ] 9. 자동 테스트를 컨테이너 안에서 실행해 통과 (8 · 28 · 24 · 11)
 - [ ] 10. 자동 검증 **16개 중 16개 통과** (step1과 같은 시나리오 TC-01 ~ TC-16) — 4.10
-- [ ] 11. 이미지 안에 테스트 코드 · 개발용 파일이 없음 (`.dockerignore`) — 2.4
+- [ ] 11. 비밀 정보(인증서 등)가 이미지에 들어가지 않음 (`.dockerignore`) — 2.4
 - [ ] 12. worker · API · web이 `(healthy)` — 3.10
 - [ ] 13. 이미지 5개를 태그 2개(`step2`, `step2-커밋`)로 레지스트리에 push, 모두 `linux/amd64` — 7.2 · 7.4
 - [ ] 14. 레지스트리에서 받은 이미지로 다시 띄워 자동 검증 16개 중 16개 통과 — 7.3
@@ -223,28 +223,34 @@ Dockerfile은 "이미지에 무엇을 어떤 순서로 담을지" 적은 레시�
 
 | 명령 | 하는 일 | 이 프로젝트에서 |
 |---|---|---|
-| `FROM 이미지 [AS 이름]` | 바탕 이미지를 정한다. 그 위에 쌓는다 | `python:3.12-slim` (Python 4개), `node:22-alpine` · `nginx:1.27-alpine` (web) |
+| `FROM 이미지` | 바탕 이미지를 정한다. 그 위에 쌓는다 | 공식 기본판 `python:3.12` (Python 4개), `node:22` (web) |
 | `WORKDIR 폴더` | 이후 명령의 기준 폴더 (없으면 만듦) | `/app` |
-| `COPY 내 컴퓨터 → 이미지` | 파일 복사. `.dockerignore`에 적은 것은 빠진다 | 서비스 폴더, 스키마 파일, nginx 설정 |
-| `COPY --from=단계 …` | 앞 단계에서 만든 결과만 가져온다 | web: node 단계의 `dist`만 nginx 단계로 |
+| `COPY 내 컴퓨터 → 이미지` | 파일 복사. `.dockerignore`에 적은 것은 빠진다 | 서비스 폴더, 스키마 폴더 |
 | `RUN 명령` | 이미지를 **만드는 중에** 명령 실행 | `pip install …`, `npm ci && npm run build` |
-| `ENV 이름=값` | 기본 환경 변수. 실행할 때 `--env-file` · `-e`로 바꿀 수 있다 | `WORKER_HTTP_PORT=8081`, `PYTHONUNBUFFERED=1`(로그 바로 출력) |
+| `ENV 이름=값` | 기본 환경 변수. 실행할 때 `--env-file` · `-e`로 바꿀 수 있다 | `WORKER_HTTP_PORT=8081`, `PYTHONUNBUFFERED=1`(로그 바로 출력), web의 `API_URL` |
 | `EXPOSE 포트` | 쓰는 포트를 적어 둔다 (문서 역할, 실제로 여는 건 `docker run -p`) | 8081, 8000, 80 |
-| `HEALTHCHECK … CMD 명령` | Docker가 주기적으로 실행해 컨테이너가 건강한지 판단 → `docker ps`에 `(healthy)` | worker · API: `/healthz` 호출, web: 첫 화면 요청 |
-| `CMD [...]` | 컨테이너가 **켜질 때** 실행할 명령 (`docker run 이미지 다른명령`으로 바꿀 수 있다) | `python -m app.main`, `uvicorn …`, `python -m sim …` |
+| `HEALTHCHECK … CMD 명령` | Docker가 주기적으로 실행해 컨테이너가 건강한지 판단 → `docker ps`에 `(healthy)` | worker · API: `/healthz` 호출, web: 첫 화면 요청 (node로) |
+| `CMD [...]` | 컨테이너가 **켜질 때** 실행할 명령 (`docker run 이미지 다른명령`으로 바꿀 수 있다) | `python -m app.main`, `uvicorn …`, `python -m sim …`, `npx vite preview …` |
 
 **Dockerfile 5개 한눈에** (실제 파일에는 줄마다 설명 주석이 있다)
 
 | 이미지 | Dockerfile | 바탕 | 담는 것 | 실행 명령 | 상태 검사 |
 |---|---|---|---|---|---|
-| `iot-local` | `local/Dockerfile` | python:3.12-slim | `local/` + 임계치 초기값 | 브리지 (`python local/rule_bridge.py`) | 없음 |
-| `iot-sensor-worker` | `services/sensor-worker/Dockerfile` | python:3.12-slim | 서비스 코드 + 스키마 파일 | `python -m app.main` | `:8081/healthz` |
-| `iot-dashboard-api` | `services/dashboard-api/Dockerfile` | python:3.12-slim | 서비스 코드 | `uvicorn … --host 0.0.0.0 --port 8000` | `:8000/healthz` |
-| `iot-simulator` | `simulator/Dockerfile` | python:3.12-slim | 시뮬레이터 + 자동 검증 | `python -m sim --publisher mqtt` | 없음 (명령 입력용) |
-| `iot-web` | `services/web/Dockerfile` | node:22-alpine → **nginx:1.27-alpine** | 1단계에서 빌드한 화면 파일 + nginx 설정 | nginx (바탕 이미지에 정해진 명령) | `http://localhost/` |
+| `iot-local` | `local/Dockerfile` | python:3.12 | `local/` + 임계치 초기값 | 브리지 (`python local/rule_bridge.py`) | 없음 |
+| `iot-sensor-worker` | `services/sensor-worker/Dockerfile` | python:3.12 | 서비스 코드 + 스키마 파일 | `python -m app.main` | `:8081/healthz` |
+| `iot-dashboard-api` | `services/dashboard-api/Dockerfile` | python:3.12 | 서비스 코드 | `uvicorn … --host 0.0.0.0 --port 8000` | `:8000/healthz` |
+| `iot-simulator` | `simulator/Dockerfile` | python:3.12 | 시뮬레이터 + 자동 검증 | `python -m sim --publisher mqtt` | 없음 (명령 입력용) |
+| `iot-web` | `services/web/Dockerfile` | node:22 | 화면 소스 + 부품 + 빌드한 화면 파일(`dist`) | `npx vite preview --port 80` (`/api`는 `API_URL`로 넘김) | `http://localhost/` |
 
-> **web만 두 단계(멀티 스테이지)인 이유:** 화면을 만들 때는 Node와 부품(수백 MB)이 필요하지만, 다 만든 화면 파일은 nginx만 있으면 보여 줄 수 있다. 그래서 1단계에서 만들고 2단계에는 결과만 담아 74MB로 줄였다.
-> 나머지 4개는 일부러 가장 단순하게 썼다. root가 아닌 사용자로 실행(step2.1), 빌드 속도(step2.2), 크기(step2.3)는 다음 단계에서 고친다 ([단계별 계획](roadmap.md)).
+> **step2의 Dockerfile은 일부러 가장 기본 형태다.** 아래는 다음 단계에서 하나씩 고치고, 고치기 전후를 숫자로 비교한다 ([단계별 계획](roadmap.md)).
+>
+> | 지금 (step2) | 고치는 단계 |
+> |---|---|
+> | 컨테이너 안에서 **root**로 실행된다 (`USER` 없음) | step2.1 |
+> | 소스를 먼저 복사하고 부품을 설치해서, **코드 한 줄만 고쳐도 부품을 처음부터 다시 설치**한다 | step2.2 |
+> | 바탕 이미지가 **공식 기본판**(컴파일러 등 포함)이고, web은 빌드 도구(Node · 부품)가 **실행 이미지에 그대로 남는다** (한 단계) | step2.3 |
+> | `.dockerignore`는 **꼭 빼야 할 것만** 뺀다 (테스트 코드 · 문서는 이미지에 들어감) | step2.3 |
+> | 컨테이너를 `docker run`으로 하나씩 띄운다 | step2.4 (Compose) |
 
 파일을 직접 열어 보려면:
 
@@ -265,7 +271,7 @@ docker build -f services/sensor-worker/Dockerfile -t iot-sensor-worker:step2 .
 
 ### 2.2 이미지 5개 만들기
 
-상자 하나씩 붙여 넣고, 끝날 때마다 성공인지 본다. **처음에는** 바탕 이미지(Python, Node, nginx)를 내려받느라 하나에 1~3분 걸린다.
+상자 하나씩 붙여 넣고, 끝날 때마다 성공인지 본다. **처음에는** 바탕 이미지(Python 약 400MB, Node 약 400MB, 압축 기준)를 내려받느라 처음 하나가 3~5분 걸린다.
 
 **① 로컬 도구 (브리지 + 확인 도구)**
 
@@ -320,36 +326,47 @@ docker image ls --filter reference='iot-*:step2'
 
 ![이미지 목록](images/runbook2/s-images.png)
 
+| 칸 | 뜻 |
+|---|---|
+| DISK USAGE | 내 컴퓨터에 풀어 놓은 크기 |
+| CONTENT SIZE | 레지스트리에서 내려받을 때의 크기 (압축) |
+
+하나에 1.6 ~ 1.8GB로 **크다.** 바탕 이미지가 공식 기본판(`python:3.12`, `node:22`, 컴파일러 등 포함)이고, web에는 빌드 도구가 그대로 남아 있어서다. 일부러 이렇게 두었다. step2.3에서 줄이고 전후를 비교한다.
+
 > 이 Dockerfile들은 일부러 **가장 단순하게** 썼다. 코드 한 줄만 고쳐도 부품을 처음부터 다시 설치하고, 크기도 크다. 이걸 고치는 게 다음 단계 step2.2(빌드 속도) · step2.3(크기)다 ([단계별 계획](roadmap.md)).
 
 → **완료 기준 2번**
 
 ### 2.4 이미지에 무엇이 들어갔나 (.dockerignore)
 
-`docker build` 맨 끝의 `.`은 "이 폴더를 재료로 보낸다"는 뜻이다. 그런데 이 폴더에는 이미지에 들어가면 안 되는 것도 있다. **`.dockerignore`** 파일에 적은 것은 재료에서 빠진다.
+`docker build` 맨 끝의 `.`은 "이 폴더를 재료로 보낸다"는 뜻이다. 그런데 이 폴더에는 **이미지에 절대 들어가면 안 되는 것**도 있다. **`.dockerignore`** 파일에 적은 것은 재료에서 빠진다.
+
+step2에서는 **꼭 빼야 할 것만** 뺀다 (테스트 코드 · 문서까지 넓게 빼고 크기를 비교하는 것은 step2.3):
 
 | 뺀 것 (`.dockerignore`) | 왜 |
 |---|---|
-| `.venv`, `node_modules`, `dist`, `__pycache__` | 내 컴퓨터에 설치한 부품 · 빌드 결과. 이미지 안에서 새로 설치 · 빌드한다 (섞이면 안 됨) |
-| `tests`, `requirements-dev.txt`, `pytest.ini`, `schema/examples` | 테스트용. 실행에 필요 없다 |
-| `*.pem`, `*.key`, `*.crt`, `certs`, `.env` | **비밀 정보.** 실수로 이미지에 들어가 레지스트리에 올라가면 안 된다 |
-| `.git`, `docs`, `*.md`, `out` | 기록 · 문서 · 실행 결과 |
-| `Dockerfile`, `.dockerignore`, `docker` | Docker 설정 파일 자체 (빌드에는 따로 쓰인다) |
+| `*.pem`, `*.key`, `*.crt`, `certs`, `.env`, `.env.*` | **비밀 정보.** 이미지에 들어가 레지스트리에 올라가면 누구나 꺼내 볼 수 있다 |
+| `.git` | 레포의 모든 기록. 필요 없고 크다 |
+| `.venv`, `node_modules` | 내 컴퓨터(step1)에 설치한 부품. 이미지 안에서 새로 설치하므로 섞이면 안 된다 |
 
-확인: 소스 폴더와 이미지 안을 비교한다.
+확인: 일부러 가짜 인증서 파일을 하나 만들고, 이미지를 만들어 안을 들여다본 뒤, 둘 다 지운다. 상자를 **통째로** 붙여 넣는다:
 
 ```bash
 cd ~/iot-cloud/iot-app
+touch services/sensor-worker/fake-secret.pem
 ls services/sensor-worker
-docker run --rm --entrypoint ls iot-sensor-worker:step2 /app
+docker build -q -f services/sensor-worker/Dockerfile -t ignore-check:step2 .
+docker run --rm --entrypoint ls ignore-check:step2 /app
+rm services/sensor-worker/fake-secret.pem
+docker image rm ignore-check:step2
 ```
 
-이렇게 보이면 성공 — 소스에 있던 `Dockerfile` · `README.md` · `pytest.ini` · `requirements-dev.txt` · `tests`가 **이미지에는 없다**:
+이렇게 보이면 성공 — 소스 폴더에는 있는 **`fake-secret.pem`이 이미지 안에는 없다**:
 
 ![이미지에 들어간 파일](images/runbook2/b-ignore.png)
 
 > `--entrypoint ls`: 이미지에 정해진 실행 명령(CMD) 대신 `ls`를 실행해 이미지 안을 들여다본다. `--rm`이라 보고 나면 지워진다.
-> 참고로 `.dockerignore`가 없으면 같은 이미지의 `/app`에 테스트 코드 등이 함께 들어가 크기가 4배(64KB → 264KB)가 됐다 (이 문서를 만들며 확인).
+> 이미지 안에 `tests`, `README.md`, `Dockerfile` 등이 **아직 들어 있는 것**도 보인다. 실행에는 필요 없는 파일이다. 이것을 빼는 것은 step2.3에서 한다.
 
 → **완료 기준 11번**
 
@@ -495,7 +512,7 @@ curl -s -o /dev/null -w 'web %{http_code}\n' localhost:8080
 
 ![web](images/runbook2/r-web.png)
 
-> web 컨테이너 안의 nginx가 화면 파일을 주고, 주소가 `/api/`로 시작하는 요청은 `dashboard-api` 컨테이너로 넘긴다 (설정: `services/web/nginx.conf`).
+> web 컨테이너 안의 Vite 미리보기 서버가 빌드한 화면 파일(`dist`)을 주고, 주소가 `/api/`로 시작하는 요청은 `dashboard-api` 컨테이너로 넘긴다 (설정: `services/web/vite.config.js`의 `preview.proxy`, 주소는 이미지의 `API_URL`). 미리보기 서버는 개발용 도구라, step2.3에서 운영용 웹 서버(nginx)로 바꾼다.
 
 **Windows의 Chrome이나 Edge**를 열고 주소창에 입력한다 (step1의 5173이 아니라 **8080**):
 
@@ -1284,7 +1301,7 @@ docker rm -f registry
 
 ```bash
 cd ~/iot-cloud/iot-app
-docker run --rm -v "$PWD":/src:ro -w /src python:3.12-slim bash docker/test.sh
+docker run --rm -v "$PWD":/src:ro -w /src python:3.12 bash docker/test.sh
 ```
 
 이렇게 보이면 성공 — **`8 passed`, `28 passed`, `24 passed`, `11 passed`**, `PASS` 4줄:
@@ -1296,7 +1313,7 @@ docker run --rm -v "$PWD":/src:ro -w /src python:3.12-slim bash docker/test.sh
 | `--rm` | 끝나면 지운다 (일회용) |
 | `-v "$PWD":/src:ro` | 지금 폴더(레포)를 컨테이너 안 `/src`에 **읽기 전용**으로 보여 준다 |
 | `-w /src` | 컨테이너 안에서 `/src`에서 시작 |
-| `python:3.12-slim bash docker/test.sh` | Python 공식 이미지에서 테스트 스크립트 실행 |
+| `python:3.12 bash docker/test.sh` | Python 공식 이미지에서 테스트 스크립트 실행 |
 
 → **완료 기준 9번**
 
@@ -1457,7 +1474,7 @@ docker logs --tail 20 sensor-worker
 |---|---|---|
 | sensor-worker | 대기 줄(elasticmq)이 꺼졌거나 비어서 90초 넘게 못 읽음 | `docker start elasticmq` → `docker exec tools python local/init_aws.py` |
 | dashboard-api | 프로그램이 죽음 | `docker logs --tail 20 dashboard-api`의 마지막 줄을 보고 [P5](#p5-화면에-api-연결-실패--응답-500) |
-| web | nginx 설정 오류 | `docker logs web` |
+| web | 미리보기 서버가 죽음 | `docker logs web`의 마지막 줄 |
 
 ### P13. docker push가 denied / unauthorized
 
@@ -1493,10 +1510,10 @@ docker logs --tail 20 sensor-worker
 | `--env-file` | 설정 값(환경 변수)을 파일에서 한꺼번에 넣기 |
 | ElasticMQ | SQS와 똑같이 동작하는 대기 줄 프로그램 |
 | DynamoDB Local | AWS가 만든 연습용 DynamoDB |
-| nginx | 화면 파일을 주는 웹 서버. 여기서는 `/api` 요청을 API 컨테이너로 넘기는 일도 한다 |
+| Vite 미리보기 (`vite preview`) | 빌드한 화면 파일을 보여 주는 Node 서버. step2에서 web이 쓴다 (step2.3에서 nginx로 바꿈) |
 | UTC | 세계 표준시. 컨테이너 로그의 시각이 이걸로 찍힌다 (한국 = UTC + 9시간) |
 | `.dockerignore` | 이미지 재료에서 뺄 파일 목록 |
-| 멀티 스테이지 | Dockerfile에 `FROM`이 여러 개. 앞 단계에서 만든 결과만 마지막 이미지에 담는 방법 (web) |
+| 멀티 스테이지 | Dockerfile에 `FROM`이 여러 개. 앞 단계에서 만든 결과만 마지막 이미지에 담는 방법 (step2.3) |
 | HEALTHCHECK | Docker가 주기적으로 컨테이너 상태를 검사하게 하는 Dockerfile 명령. `docker ps`에 `(healthy)` |
 | 레지스트리 | 이미지를 올려 두는 창고 (Docker Hub, GitHub ghcr.io, AWS ECR) |
 | push / pull | 레지스트리에 올리기 / 받아 오기 |
@@ -1521,7 +1538,7 @@ docker logs --tail 20 sensor-worker
 | bridge | `iot-local:step2` | - | 시각 붙여 대기 줄로 (= IoT Rule) |
 | sensor-worker | `iot-sensor-worker:step2` | 8081 | 확인 · 기록 · 알림 |
 | dashboard-api | `iot-dashboard-api:step2` | 8000 | 장부 읽어 화면에 |
-| web | `iot-web:step2` | **8080** | 화면 (nginx) |
+| web | `iot-web:step2` | **8080** | 화면 (Vite 미리보기 서버) |
 | simulator | `iot-simulator:step2` | - | 가짜 센서 6개 (T2) |
 
 ### 11.2 파일
@@ -1532,8 +1549,8 @@ docker logs --tail 20 sensor-worker
 | `services/sensor-worker/Dockerfile` | worker 이미지 |
 | `services/dashboard-api/Dockerfile` | API 이미지 |
 | `simulator/Dockerfile` | 시뮬레이터 이미지 |
-| `services/web/Dockerfile`, `services/web/nginx.conf` | 화면 이미지 (node로 만들고 nginx로 서빙) |
-| `.dockerignore` | 이미지에 넣지 않을 것 (`.venv`, `node_modules` 등) |
+| `services/web/Dockerfile` | 화면 이미지 (node 하나로 빌드하고 Vite 미리보기로 서빙. `nginx.conf`는 step2.3에서 사용) |
+| `.dockerignore` | 이미지에 넣지 않을 것 (step2: 비밀 정보 · `.git` · `.venv` · `node_modules`만) |
 | `docker/env.docker` | 컨테이너 공통 설정 (접속 주소는 컨테이너 이름) |
 | `docker/build.sh` · `up.sh` · `down.sh` · `test.sh` · `push.sh` | 이미지 5개 만들기 · 9개 띄우기(`IMAGE_PREFIX`로 레지스트리 이미지) · 모두 지우기 · 테스트 · 레지스트리에 올리기(linux/amd64) |
 

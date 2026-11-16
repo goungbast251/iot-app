@@ -1,18 +1,19 @@
-# sensor-worker 이미지 (step2: 가장 단순한 형태, 비루트 실행은 step2.1, 빌드 속도는 step2.2, 크기는 step2.3)
+# sensor-worker 이미지 (step2: 가장 기본 형태)
+# 일부러 고치지 않은 것: root로 실행(→ step2.1), 명령 순서 · 캐시(→ step2.2), 바탕 이미지 · 크기(→ step2.3)
 # 빌드: 레포 맨 위에서  docker build -f services/sensor-worker/Dockerfile -t iot-sensor-worker:step2 .
 
-# 바탕 이미지: Debian + Python 3.12 (slim = 꼭 필요한 것만 든 작은 판)
-FROM python:3.12-slim
+# 바탕 이미지: Debian + Python 3.12 (공식 기본판)
+FROM python:3.12
 
 # 이후 명령의 기준 폴더. 없으면 만든다
 WORKDIR /app
 
 # 앱 코드와 메시지 스키마를 이미지 안으로 복사 (.dockerignore에 적은 것은 빠진다)
 COPY services/sensor-worker/ /app/
-COPY schema/telemetry.v1.json /app/schema/telemetry.v1.json
+COPY schema/ /app/schema/
 
-# 실행에 필요한 부품 설치. --no-cache-dir: 내려받은 설치 파일을 남기지 않아 이미지가 작아진다
-RUN pip install --no-cache-dir -r requirements.txt
+# 실행에 필요한 부품 설치
+RUN pip install -r requirements.txt
 
 # 기본 설정값. docker run --env-file / -e 로 덮어쓸 수 있다
 ENV SCHEMA_PATH=/app/schema/telemetry.v1.json \
