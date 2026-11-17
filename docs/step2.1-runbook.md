@@ -428,6 +428,20 @@ docker logs sensor-worker 2>&1 | tail -5
 
 `Permission denied`가 보이면 알려 달라 (작업 환경 확인에서는 나오지 않았다). 그 밖의 오류(큐 없음 등)는 step2 안내서 문제 해결과 같다: `bash docker/down.sh` → 6장 → 7.1.
 
+#### P8. 5장 빌드 중 `pip install ... did not complete successfully: exit code: 2`
+
+```bash
+docker build --progress=plain -f services/sensor-worker/Dockerfile -t iot-sensor-worker:step2.1 . 2>&1 | tail -5
+```
+
+(실패한 이미지 이름으로 바꿔 실행) 마지막 줄에 `ReadTimeoutError: HTTPSConnectionPool(host='files.pythonhosted.org', port=443): Read timed out.`가 보이면 부품을 내려받다가 **인터넷 응답이 늦어 끊긴 것**이다. Dockerfile 문제가 아니다.
+
+1. 같은 `docker build` 명령을 **그대로 한 번 더** 실행한다 (대부분 이걸로 된다).
+2. 두세 번 연속 같으면 빌드할 때 내 컴퓨터 네트워크를 그대로 쓴다: `docker build --network host -f ...` (나머지는 같음).
+3. 그래도 같으면 인터넷 자체를 확인한다: `curl -sI https://files.pythonhosted.org | head -1` → `HTTP/2 200`이 아니면 Wi-Fi · VPN을 확인한다.
+
+> step2 이미지가 이미 있는데 왜 다시 내려받나? `COPY services/sensor-worker/ /app/`가 **Dockerfile이 들어 있는 폴더 전체**를 복사하기 때문이다. step2.1에서 Dockerfile(주석 포함)이 바뀌었으니 이 COPY 층이 달라지고, 그 아래 `pip install`도 처음부터 다시 한다. 이것을 고치는 것이 step2.2(명령 순서 · 빌드 캐시)다.
+
 ---
 
 ## 10. 끄기 · 정리
