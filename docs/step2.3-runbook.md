@@ -2,6 +2,8 @@
 
 step2.2까지 만든 앱 이미지 3개(sensor-worker · dashboard-api · web)의 Dockerfile을 고쳐 **이미지 크기를 줄인다.** 하는 일과 화면은 그대로이고, 이미지 안에 무엇이 들어가는지만 바뀐다.
 
+> 이미지별 Dockerfile 변화 · 의미 · 크기만 짧게 보려면 [step2.3 요약](step2.3-summary.md).
+
 | 컨테이너 | 개선 전 (로컬 / Docker Hub) | 개선 후 (로컬 / Docker Hub) |
 |---|---|---|
 | sensor-worker | `iot-sensor-worker:step2.2` / `goungbast251/iot-sensor-worker:step2.2` | `iot-sensor-worker:step2.3` / `goungbast251/iot-sensor-worker:step2.3` |

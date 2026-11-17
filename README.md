@@ -16,6 +16,7 @@
 - [step2.x 실행 안내서: 이미지 개선 (2.1 비루트 실행 ~ 2.4 Compose)](docs/step2x-runbook.md)
 - [step2.2 실행 안내서 (앱 이미지 3개): step2 → step2.2 빌드 속도 개선, Docker Hub push까지](docs/step2.2-runbook.md)
 - [step2.3 실행 안내서 (앱 이미지 3개): step2.2 → step2.3 이미지 크기 줄이기 (바탕 이미지 alpine · 멀티 스테이지 · .dockerignore), Docker Hub push까지](docs/step2.3-runbook.md)
+- [step2.3 요약: 이미지별(dashboard-api · sensor-worker · web) Dockerfile 변화 · 의미 · 크기 비교](docs/step2.3-summary.md)
 - [step2.x 결과 보고서: 실행 사용자 적용 전 · 후, 빌드 시간 · 크기 비교](docs/step2x-report.md)
 
 ## 로컬 실행 (step1)
