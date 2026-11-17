@@ -29,7 +29,7 @@
 | step2 | `iot-*:step2` | 가장 기본 형태 (root 실행, web 컨테이너 포트 80) | [step2-runbook](docs/step2-runbook.md) (커밋 `87293bb` 기준) |
 | step2.1 | `iot-sensor-worker` · `iot-dashboard-api` · `iot-web` `:step2.1` (나머지는 `:step2`) | 서비스 이미지 3개를 root가 아닌 사용자로 실행 (worker · api UID 10001, web UID 1000 · 포트 8080) | [step2.1-runbook](docs/step2.1-runbook.md) (11/17, 3개 기준) |
 | step2.2 | `iot-sensor-worker` · `iot-dashboard-api` · `iot-web` `:step2.2` (나머지는 `:step2`) | 빌드 속도 (명령 순서 · 빌드 캐시 마운트): 소스만 고친 재빌드 43초 → 2.5초 (3개 합계) | [step2.2-runbook](docs/step2.2-runbook.md) (11/17, 3개 기준) |
-| step2.3 | `iot-sensor-worker` · `iot-dashboard-api` · `iot-web` `:step2.3` (나머지는 `:step2`) | 이미지 크기 (바탕 이미지 alpine · 멀티 스테이지 · `.dockerignore`): 1.68/1.73/1.73GB → 136/184/74MB (-92%, 3개 합계), web은 nginx(UID 101) | [step2.3-runbook](docs/step2.3-runbook.md) (11/17, 3개 기준) |
+| step2.3 | `iot-sensor-worker` · `iot-dashboard-api` · `iot-web` `:step2.3` (나머지는 `:step2`) | 이미지 크기 (바탕 이미지 alpine · 멀티 스테이지 · `.dockerignore`): 1.68/1.73/1.73GB → 136/184/20MB (-93%, 3개 합계), web은 nginx alpine-slim(UID 101) | [step2.3-runbook](docs/step2.3-runbook.md) (11/17, 3개 기준) |
 | step2.4 | | Compose | 예정 |
 
 [docs/step2-runbook.md](docs/step2-runbook.md): 이미지 5개 + 공개 이미지 4개(Mosquitto, DynamoDB Local, ElasticMQ, moto)를 `docker run`으로 띄운다 (compose 없음).
