@@ -5,6 +5,7 @@
 # step2.3: ① 바탕 이미지 node:22(Debian 전체판) → node:22-alpine (1단계)
 #          ② 멀티 스테이지 — 1단계 node에서 화면 파일(dist)을 만들고, 2단계 nginx에는 그 파일만 복사
 #             서빙도 개발용 Vite 미리보기 → 운영용 nginx(비루트판, UID 101, 포트 8080)로 바뀐다
+#          ④ 2단계 바탕 이미지 nginx-unprivileged:1.27-alpine(74MB) → 1.27-alpine-slim(20MB)
 # 빌드: 레포 맨 위에서  docker build -f services/web/Dockerfile -t iot-web:step2.3 .
 
 # ---------- 1단계: build (화면 파일을 만드는 작업대. node · npm · node_modules는 최종 이미지에 들어가지 않는다) ----------
@@ -21,7 +22,8 @@ RUN npm run build
 
 # ---------- 2단계: 실행 (최종 이미지. 화면 파일과 nginx 설정만) ----------
 # nginxinc/nginx-unprivileged: nginx 공식 비루트판. 처음부터 UID 101로 돌고 8080을 연다 (1024 아래 포트 불필요)
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+# step2.3 ④: -alpine-slim = nginx 본체만 든 판 (njs 등 추가 모듈 · 일부 도구 없음). 우리 nginx.conf는 기본 기능만 쓴다
+FROM nginxinc/nginx-unprivileged:1.27-alpine-slim
 # 화면 파일을 주고 /api 요청은 dashboard-api 컨테이너로 넘기는 설정 (Vite 미리보기의 proxy를 대신함)
 COPY services/web/nginx.conf /etc/nginx/conf.d/default.conf
 # 1단계에서 만든 화면 파일만 가져온다 (root 소유 → nginx 사용자는 읽기만)
