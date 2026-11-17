@@ -3,10 +3,12 @@
 # step2.1: root가 아닌 node 사용자(UID 1000)로 실행, 포트 8080
 # step2.2: ① 명령 순서 — 부품 목록(package.json · package-lock.json) → npm ci → 소스 → npm run build
 #          ② 빌드 캐시 마운트 — npm이 내려받은 파일을 빌드 사이에 다시 씀
-# 일부러 고치지 않은 것: 빌드 도구가 그대로 남는 한 단계 구조 · 바탕 이미지(→ step2.3에서 nginx로 나눔)
-# 빌드: 레포 맨 위에서  docker build -f services/web/Dockerfile -t iot-web:step2.2 .
+# step2.3: ① 바탕 이미지 node:22(Debian 전체판) → node:22-alpine
+# 일부러 고치지 않은 것: 빌드 도구가 그대로 남는 한 단계 구조(→ step2.3 ②에서 nginx로 나눔)
+# 빌드: 레포 맨 위에서  docker build -f services/web/Dockerfile -t iot-web:step2.3 .
 
-FROM node:22
+# 바탕 이미지: Alpine + Node 22 (step2.3 ①). node 사용자(UID 1000)는 alpine판에도 있다
+FROM node:22-alpine
 WORKDIR /app
 # 미리보기 서버가 /api 요청을 넘길 곳 (vite.config.js의 preview.proxy). docker run -e 로 바꿀 수 있다
 ENV API_URL=http://dashboard-api:8000

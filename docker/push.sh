@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 이미지 5개를 linux/amd64로 빌드해 레지스트리에 push (태그 2개: <단계>, <단계>-<커밋>, 단계 기본값 step2.2)
+# 이미지 5개를 linux/amd64로 빌드해 레지스트리에 push (태그 2개: <단계>, <단계>-<커밋>, 단계 기본값 step2.3)
 # 단계 바꾸기: STAGE=step2 bash docker/push.sh  (step2 코드에서 올릴 때)
 # 레포 맨 위에서:
 #   bash docker/push.sh                          # 기본: Docker Hub goungbast251 (= docker.io/goungbast251)
@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 REG="${1:-goungbast251}"
 PLATFORM="${PLATFORM:-linux/amd64}"           # EKS 노드(x86_64)에서 돌 수 있게
-STAGE="${STAGE:-step2.2}"                    # 어느 단계 이미지인지
+STAGE="${STAGE:-step2.3}"                    # 어느 단계 이미지인지
 TAG="$STAGE-$(git rev-parse --short HEAD)"     # 어느 커밋으로 만든 이미지인지
 
 ONLY=" ${IMAGES:-local sensor-worker dashboard-api simulator web} "

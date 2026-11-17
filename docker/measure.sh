@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# step2.2 빌드 시간 측정. 이미지 5개 × 경우 4개 (a)~(d)를 차례로 빌드하고 걸린 시간을 표로 남긴다.
+# 빌드 시간 · 크기 측정 (step2.2에서 만듦, step2.3에서 재료 · 크기 열 보강).
+# 이미지 5개 × 경우 4개 (a)~(d)를 차례로 빌드하고 걸린 시간을 표로 남긴다.
 #
 # 레포 맨 위에서:
 #   bash docker/measure.sh                         # 지금 코드(main)를 잼. 결과 이름: now
@@ -63,7 +64,7 @@ build() {
   awk -v s="$s" -v e="$e" 'BEGIN { printf "%.1f", e - s }'
 }
 
-printf '이미지\t(a) 처음\t(b) 변경 없음\t(c) 소스 한 줄\t(d) 부품 목록\t(c) CACHED 단계\t크기\n' > "$TSV"
+printf '이미지\t(a) 처음\t(b) 변경 없음\t(c) 소스 한 줄\t(d) 부품 목록\t(c) CACHED 단계\t크기\t보낸 재료(a)\n' > "$TSV"
 ONLY=" $IMAGES_ENV "
 for row in "${IMAGES[@]}"; do
   IFS='|' read -r img df src mark <<< "$row"
@@ -92,13 +93,18 @@ for row in "${IMAGES[@]}"; do
       if (nm[1] + 0 >= 2 && !(id in st)) { st[id] = 1; total++ } }
     / CACHED$/ { if (substr($1, 2) in st) c++ }
     END { print c + 0, total + 0 }' "$OUT/logs/$img-c.log")
-  size=$(docker image inspect "$img:measure-$NAME" --format '{{.Size}}' | awk '{ printf "%.2fGB", $1 / 1e9 }')
-  printf '%s\t%s\t%s\t%s\t%s\t%s/%s\t%s\n' "$img" "$a" "$b" "$c" "$d" "$cached" "$steps" "$size" >> "$TSV"
+  # 크기: 1GB 이상은 GB, 아래는 MB (docker images와 같은 1000 단위)
+  size=$(docker image inspect "$img:measure-$NAME" --format '{{.Size}}' \
+    | awk '{ m = $1 / 1e6; if (m >= 1000) printf "%.2fGB", m / 1000; else printf "%.0fMB", m }')
+  # 보낸 재료(a): docker build 맨 끝 "."에서 Docker로 보낸 파일 크기 (.dockerignore에 적은 것은 빠짐)
+  ctx=$(awk '/transferring context:/ { v = $4 } END { print (v == "" ? "-" : v) }' "$OUT/logs/$img-a.log")
+  printf '%s\t%s\t%s\t%s\t%s\t%s/%s\t%s\t%s\n' "$img" "$a" "$b" "$c" "$d" "$cached" "$steps" "$size" "$ctx" >> "$TSV"
 done
 
 echo
 echo "== 결과 ($NAME, $(hostname), $(date '+%Y-%m-%d %H:%M'))  단위: 초"
 echo "(a) 처음  (b) 변경 없음  (c) 소스 한 줄  (d) 부품 목록  CACHED(c) = (c)에서 다시 쓴 단계 / 전체 단계(FROM 빼고)"
-echo "이미지                (a)    (b)    (c)    (d)  CACHED(c)     크기"
-awk -F'\t' 'NR > 1 { printf "%-18s %6s %6s %6s %6s %10s %8s\n", $1, $2, $3, $4, $5, $6, $7 }' "$TSV"
+echo "보낸 재료(a) = (a)에서 Docker로 보낸 빌드 재료 크기 (.dockerignore에 적은 것은 빠짐)"
+echo "이미지                (a)    (b)    (c)    (d)  CACHED(c)     크기  보낸 재료(a)"
+awk -F'\t' 'NR > 1 { printf "%-18s %6s %6s %6s %6s %10s %8s %12s\n", $1, $2, $3, $4, $5, $6, $7, $8 }' "$TSV"
 echo "빌드 기록: $OUT/logs/"

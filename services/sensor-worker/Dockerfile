@@ -2,11 +2,11 @@
 # step2.1: root가 아닌 사용자(UID 10001)로 실행
 # step2.2: ① 명령 순서 — 잘 안 바뀌는 것(사용자 · 부품 목록 · 설치 · 스키마)을 위로, 자주 바뀌는 소스를 아래로
 #          ② 빌드 캐시 마운트 — pip가 내려받은 파일을 빌드 사이에 다시 씀
-# 일부러 고치지 않은 것: 바탕 이미지 · 크기(→ step2.3)
-# 빌드: 레포 맨 위에서  docker build -f services/sensor-worker/Dockerfile -t iot-sensor-worker:step2.2 .
+# step2.3: ① 바탕 이미지 python:3.12(Debian 전체판) → python:3.12-alpine (작은 리눅스 Alpine + Python)
+# 빌드: 레포 맨 위에서  docker build -f services/sensor-worker/Dockerfile -t iot-sensor-worker:step2.3 .
 
-# 바탕 이미지: Debian + Python 3.12 (공식 기본판)
-FROM python:3.12
+# 바탕 이미지: Alpine + Python 3.12 (step2.3 ①, 공식 기본판 1.6GB → 75MB)
+FROM python:3.12-alpine
 
 # 이후 명령의 기준 폴더. 없으면 만든다
 WORKDIR /app
@@ -20,7 +20,8 @@ ENV SCHEMA_PATH=/app/schema/telemetry.v1.json \
 EXPOSE 8081
 
 # step2.1: root가 아닌 전용 사용자(UID 10001). step2.2: 바뀔 일이 없으므로 맨 위로 올림
-RUN useradd --uid 10001 --user-group --create-home --shell /usr/sbin/nologin app
+#   step2.3 ①: Alpine에는 useradd가 없다 → adduser -D(비밀번호 없음) -u 10001. 같은 이름의 그룹도 함께 생긴다
+RUN adduser -D -u 10001 -s /sbin/nologin app
 
 # step2.2: 부품 목록만 먼저 복사해 설치한다
 #   Docker는 COPY한 파일 내용이 그대로면 아래 RUN을 다시 하지 않고 저장해 둔 결과(CACHED)를 쓴다
