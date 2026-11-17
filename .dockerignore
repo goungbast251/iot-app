@@ -1,7 +1,9 @@
-# step2: 꼭 빼야 하는 것만 뺀다 (최소). 더 넓게 빼고 크기를 비교하는 것은 step2.3
-# (docker build 맨 끝 "."이 보내는 재료에서 아래를 뺀다)
+# docker build 맨 끝 "."이 Docker로 보내는 재료(빌드 컨텍스트)에서 아래를 뺀다
+# step2: 꼭 빼야 하는 것만 (비밀 정보 · .git · 내 컴퓨터에 설치한 부품)
+# step2.3 ③: 이미지 실행에 필요 없는 것(테스트 · 문서 · 캐시 · 개발용 목록 · Docker 파일 · 결과물)까지 넓힘
+#   → 보내는 재료가 줄고, COPY services/<이름>/ 로 이미지에 딸려 들어가던 파일도 빠진다
 
-# 비밀 정보: 인증서 · 키 · 환경 파일이 이미지에 들어가 레지스트리로 올라가면 안 된다
+# ---- step2: 비밀 정보 — 인증서 · 키 · 환경 파일이 이미지에 들어가 레지스트리로 올라가면 안 된다
 **/*.pem
 **/*.key
 **/*.crt
@@ -9,9 +11,36 @@
 **/.env
 **/.env.*
 
-# 버전 관리 기록
+# ---- step2: 버전 관리 기록
 .git
 
-# 내 컴퓨터에 설치한 부품 (이미지 안에서 새로 설치한다. 섞이면 안 된다)
+# ---- step2: 내 컴퓨터에 설치한 부품 (이미지 안에서 새로 설치한다. 섞이면 안 된다)
 **/.venv
 **/node_modules
+
+# ---- step2.3 ③: 테스트 코드와 테스트 설정 (docker/test.sh는 재료가 아니라 폴더를 직접 연결해서 돌린다)
+**/tests
+**/pytest.ini
+**/.pytest_cache
+schema/examples
+schema/validate_examples.py
+
+# ---- step2.3 ③: 개발용 부품 목록 (pytest · moto 등. 실행 이미지에는 requirements.txt만)
+**/requirements-dev.txt
+
+# ---- step2.3 ③: 문서 (docs/ 그림만 약 12MB)
+docs
+**/*.md
+
+# ---- step2.3 ③: 파이썬 · 빌드 캐시와 결과물 (이미지 안에서 새로 만든다)
+**/__pycache__
+**/*.pyc
+**/dist
+out
+
+# ---- step2.3 ③: Docker · 배포 관련 파일 (docker build -f 로 따로 읽으므로 재료에 없어도 된다)
+**/Dockerfile
+.dockerignore
+docker
+Jenkinsfile
+scripts
