@@ -276,7 +276,7 @@ dashboard-api 기록 원문 (전 → 후):
 
 ## 4. step2.4 Compose로 APP · DB 함께 실행
 
-따라 하기 · `compose.yaml` 줄별 설명은 [step2.4 안내서](step2.4-runbook.md) (커밋 `cbc0135`).
+따라 하기 · `compose.yaml` 줄별 설명은 [step2.4 안내서](step2.4-runbook.md) (커밋 `cbc0135`), 컨테이너별 변화는 [step2.4 요약](step2.4-summary.md).
 
 ### 4.1 요약
 
