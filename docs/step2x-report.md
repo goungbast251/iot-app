@@ -12,8 +12,8 @@
 |---|---|---|
 | step2.1 | 우리 이미지 5개 모두 비루트 (Python 4개 UID 10001, web UID 1000), healthy, 자동 검증 16/16, 자동 테스트 71개 통과 | 2026-11-16 |
 | step2.2 | 소스 한 줄 고친 재빌드 51.2초 → 3.2초 (-94%), 부품 목록 바꾼 재빌드 49.7초 → 36.4초 (-27%) (이미지 5개 합계, 작업 환경). 설치 단계 `CACHED`, 자동 검증 16/16 | 2026-11-16 |
-| step2.3 | | |
-| step2.4 | | |
+| step2.3 | (3개 기준) 이미지 크기 1.68/1.73/1.73GB → 136/184/19.8MB (-93%, 3개 합계), 처음 빌드 62.3 → 34.1초, 자동 검증 16/16. 자세히는 [step2.3 안내서](step2.3-runbook.md) · [요약](step2.3-summary.md) | 2026-11-17 |
+| step2.4 | `compose.yaml` 하나로 띄우기 · 지우기 각 명령 1개 (`docker run` 방식 11개), 앱 3개 healthy, 자동 검증 16/16 | 2026-11-17 |
 
 ---
 
@@ -272,8 +272,42 @@ dashboard-api 기록 원문 (전 → 후):
 
 ## 3. step2.3 이미지 크기 최적화
 
-(step2.3에서 채운다)
+> 11/17에 서비스 이미지 3개 기준으로 정리했다. 측정값 · 비교표는 [step2.3 안내서](step2.3-runbook.md)와 [step2.3 요약](step2.3-summary.md)에 있다.
 
 ## 4. step2.4 Compose로 APP · DB 함께 실행
 
-(step2.4에서 채운다)
+따라 하기 · `compose.yaml` 줄별 설명은 [step2.4 안내서](step2.4-runbook.md) (커밋 `cbc0135`).
+
+### 4.1 요약
+
+| 항목 | 결과 (작업 환경, 2026-11-17, Docker 29.9 · Compose 5.7) |
+|---|---|
+| 띄우기 | `docker compose up -d --build --wait` 1개, 빌드 캐시가 있을 때 약 20 ~ 40초 |
+| 순서 | init `Exited (0)` → bridge · sensor-worker · dashboard-api `Started` → dashboard-api `Healthy` → web `Started` |
+| 상태 | 앱 3개 `(healthy)` (`:step2.4`), init `Exited (0)`, 나머지 `Up` |
+| 실행 사용자 | sensor-worker · dashboard-api 10001, web 101 (step2.1 ~ 2.3 그대로) |
+| 화면 · `/api` | `/` 200, `/api/sensors` 200 (nginx → `dashboard-api:8000`, Compose 네트워크 DNS) |
+| 자동 검증 | `docker compose run --rm simulator python -m sim.verify` → 16/16 (3분 17초) |
+| 레지스트리 이미지로 | `IMAGE_PREFIX=<레지스트리>/ docker compose pull` → `up -d --no-build --wait` → healthy (연습 레지스트리로 확인) |
+| 지우기 | `docker compose down` 1개 (컨테이너 9개 + 네트워크) |
+
+### 4.2 step2 `docker run` 방식과 명령 수 비교
+
+| 하는 일 | step2 ~ 2.3 | step2.4 |
+|---|---|---|
+| 띄우기 | 네트워크 1 + `run` 9 + 초기화 `exec` 1 = 11개 (`up.sh`) | 1개 |
+| 순서 맞추기 | 명령 순서 + `sleep 3` + 반복 루프 | `depends_on` (`service_started` · `service_completed_successfully` · `service_healthy`) |
+| 지우기 | `rm -f` 10 + 네트워크 1 = 11개 (`down.sh`) | 1개 |
+| 설정이 있는 곳 | `up.sh` · `down.sh` · `build.sh` | `compose.yaml` |
+
+### 4.3 바꾼 것 · 바꾸지 않은 것
+
+- 새로: `compose.yaml` (레포 맨 위), `docs/step2.4-runbook.md`
+- 바꾸지 않음: Dockerfile 3개 · `.dockerignore` (그래서 `:step2.4` 이미지 내용 · 크기는 step2.3과 같음), `docker/env.docker`, `docker/*.sh`
+- 도구 이미지(`iot-local` · `iot-simulator`)는 `:step2` 그대로 (11/17 결정)
+
+### 4.4 진행 중 발견한 것
+
+- 공개 이미지 4개에 HEALTHCHECK가 없어 "켜짐"과 "요청 받을 수 있음" 사이에 틈이 있다 → init 안에 다시 하기(2초 간격 최대 30번)를 남겼다.
+- `docker compose run`으로 띄운 컨테이너는 `down`(`--profile sim`, `--remove-orphans` 포함)이 지우지 않는다 → 남아 있으면 네트워크가 안 지워짐 (`Resource is still in use`). 안내서 P6.
+- `docker compose run simulator`는 `depends_on`을 따라 init도 한 번 더 돌린다. init은 여러 번 해도 안전하다.

@@ -11,7 +11,7 @@
 | **step2.1** | root가 아닌 사용자로 실행 (**sensor-worker · dashboard-api · web 3개만**, 11/17 결정) | 컨테이너 안의 실행 사용자 확인 결과, [step2.1 안내서](step2.1-runbook.md) (3개 기준), [이전 안내서 1장](step2x-runbook.md#1-step21-root가-아닌-사용자로-실행) (5개 기준), [보고서 1장](step2x-report.md#1-step21-root가-아닌-사용자로-실행) | 완료 (11/16) |
 | **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) (**3개만**, 11/17 다시 정리) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계, [step2.2 안내서](step2.2-runbook.md) (3개 기준, 개선 전 = `:step2`), [이전 안내서 2장](step2x-runbook.md#2-step22-이미지-빌드-속도-최적화), [보고서 2장](step2x-report.md#2-step22-이미지-빌드-속도-최적화) | 완료 (11/16) |
 | **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표, [step2.3 안내서](step2.3-runbook.md) (3개 기준, 개선 전 = `:step2.2`) | 완료 (11/17) |
-| **step2.4** | Compose로 APP · DB 함께 실행 | `compose.yaml`과 실행 결과 | 다음 |
+| **step2.4** | Compose로 APP · DB 함께 실행 | `compose.yaml`과 실행 결과, [step2.4 안내서](step2.4-runbook.md) | 완료 (11/17) |
 | step3 | EC2 위 Kubernetes (EKS 아님), 실제 IoT Core · SQS · DynamoDB · SNS | 매니페스트(Kustomize), 같은 시나리오 통과 | 11/19 이후 (EC2는 11/18부터) |
 | step4 | AWS 전체 (EKS Auto Mode, KEDA, ALB) | 최종 아키텍처 | |
 
@@ -19,7 +19,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 ## 2. step2.1 ~ 2.4 세부 계획
 
-> **11/17 결정:** step2.1 ~ 2.3은 서비스 이미지 3개(`iot-sensor-worker`, `iot-dashboard-api`, `iot-web`)만 대상으로 한다. bridge(`iot-local`) · 시뮬레이터는 step2 이미지 그대로. step2.1은 [step2.1 안내서](step2.1-runbook.md)로 다시 정리했다 (step2 코드 `87293bb` + 커밋 `93506dc`의 Dockerfile 3개). step2.2도 [step2.2 안내서](step2.2-runbook.md)로 3개 기준으로 다시 정리했다 (개선 전 = `:step2`, 개선 후 = main Dockerfile. 스크립트 변수 `IMAGES="sensor-worker dashboard-api web"`, `up.sh`의 `TOOLS_TAG=step2`). 소스 한 줄 재빌드 43.2초 → 2.5초, 부품 목록 42.5초 → 28.2초 (3개 합계, 3회 중앙값). step2.3은 [step2.3 안내서](step2.3-runbook.md): 개선 전 = `:step2.2`(`ba5f729`), 커밋 ① `a250eb2` 바탕 alpine → ② `1b59aa5` 멀티 스테이지(web은 nginx-unprivileged, UID 101) → ③ `815fa9b` `.dockerignore` → ④ `278da36` web 2단계 nginx-unprivileged alpine-slim. 바탕 이미지 비교(4장: python 3.12 / slim / alpine / distroless / chainguard, node 3종, nginx 3종). 크기 1.68/1.73/1.73GB → 136/184/20MB(-93%), 처음 빌드 62.3 → 34.1초, 자동 검증 16/16. 아래 본문의 "5개"는 11/16 기준 기록이다.
+> **11/17 결정:** step2.1 ~ 2.3은 서비스 이미지 3개(`iot-sensor-worker`, `iot-dashboard-api`, `iot-web`)만 대상으로 한다. bridge(`iot-local`) · 시뮬레이터는 step2 이미지 그대로. step2.1은 [step2.1 안내서](step2.1-runbook.md)로 다시 정리했다 (step2 코드 `87293bb` + 커밋 `93506dc`의 Dockerfile 3개). step2.2도 [step2.2 안내서](step2.2-runbook.md)로 3개 기준으로 다시 정리했다 (개선 전 = `:step2`, 개선 후 = main Dockerfile. 스크립트 변수 `IMAGES="sensor-worker dashboard-api web"`, `up.sh`의 `TOOLS_TAG=step2`). 소스 한 줄 재빌드 43.2초 → 2.5초, 부품 목록 42.5초 → 28.2초 (3개 합계, 3회 중앙값). step2.3은 [step2.3 안내서](step2.3-runbook.md): 개선 전 = `:step2.2`(`ba5f729`), 커밋 ① `a250eb2` 바탕 alpine → ② `1b59aa5` 멀티 스테이지(web은 nginx-unprivileged, UID 101) → ③ `815fa9b` `.dockerignore` → ④ `278da36` web 2단계 nginx-unprivileged alpine-slim. 바탕 이미지 비교(4장: python 3.12 / slim / alpine / distroless / chainguard, node 3종, nginx 3종). 크기 1.68/1.73/1.73GB → 136/184/20MB(-93%), 처음 빌드 62.3 → 34.1초, 자동 검증 16/16. step2.4는 [step2.4 안내서](step2.4-runbook.md): 레포 맨 위 `compose.yaml`(커밋 `cbc0135`), 앱 3개는 `build:`로 `:step2.4`(Dockerfile은 step2.3 그대로), 도구 이미지는 `:step2`. `docker compose up -d --build --wait` 한 줄로 9개(init은 1회 후 `Exited (0)`), 자동 검증 16/16, `down` 한 줄. 아래 본문의 "5개"는 11/16 기준 기록이다.
 
 ### 공통 규칙
 
@@ -86,9 +86,10 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 |---|---|
 | 무엇 | 레포 맨 위 `compose.yaml` 하나로 10개(APP: bridge · sensor-worker · dashboard-api · web · simulator, DB · 인프라: dynamodb · elasticmq · moto · mosquitto, 초기화 1회)를 함께 띄운다 |
 | 설계 | 설정은 지금처럼 `docker/env.docker`(`env_file`), 네트워크 · 이름은 Compose가 만든다. 초기화(`init_aws.py`)는 한 번 돌고 끝나는 서비스로, 브리지 · worker는 초기화가 성공한 뒤에 뜨게(`depends_on: condition: service_completed_successfully`). 시뮬레이터는 평소에 안 뜨고 필요할 때 `docker compose run`으로 |
-| 실행 · 확인 명령 | `docker compose up -d --build` → `docker compose ps`(상태 healthy) → `docker compose logs` → `docker compose run --rm simulator python -m sim.verify` → `docker compose down` |
+| 실행 · 확인 명령 | `docker compose up -d --build --wait` → `docker compose ps`(상태 healthy) → `docker compose logs` → `docker compose run --rm simulator python -m sim.verify` → `docker compose down` |
 | 자료에 남길 것 | **`compose.yaml` 전문과 줄별 설명**, **실행 결과** (`up` · `ps` · `logs` · 자동 검증 16/16 화면), step2 `docker run` 방식과 명령 수 비교 |
 | 완료 기준 | 명령 한 줄로 전체가 뜨고 자동 검증 16/16, `down` 한 줄로 정리 |
+| 결과 (11/17) | **완료.** [step2.4 안내서](step2.4-runbook.md) 0 ~ 15장. 띄우기 · 지우기 명령 11개 → 1개, 앱 3개 healthy, 실행 사용자 10001 · 10001 · 101 그대로, 자동 검증 16/16. 시뮬레이터는 `profiles: [sim]`, `run`으로 띄운 컨테이너는 `down`이 지우지 않으므로 `quit`으로 끈다 (안내서 P6) |
 
 ### 순서와 예상 시간
 
