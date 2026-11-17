@@ -64,6 +64,10 @@ step2에서 만든 이미지 중 **우리가 만든 서비스 3개**(sensor-work
 
 Dockerfile 3개만 바뀐다. 앱 코드, 다른 이미지, 설정 파일(`docker/env.docker`)은 그대로다.
 
+![step2.1에서 Dockerfile 3개가 바뀐 곳 한눈에 보기](images/runbook21/b-diff-summary.png)
+
+파일별로 step2(왼쪽)와 step2.1(오른쪽)을 나란히 놓은 그림은 [4장](#4-dockerfile-3개-바꾸기)에 있다.
+
 **sensor-worker · dashboard-api** (Python): Dockerfile 끝부분에 두 줄이 늘었다.
 
 ```dockerfile
@@ -172,6 +176,20 @@ git diff --staged
 ```
 
 `+`(늘어난 줄)에 `useradd --uid 10001`, `USER 10001`(2개 파일), `USER 1000` · `8080` · `.vite-temp`(web)가 보이면 된다. 1장의 표와 같은 내용이다.
+
+아래 그림은 같은 차이를 파일별로 나란히 놓은 것이다. 왼쪽이 step2, 오른쪽이 step2.1이다. 빨간 줄은 지운 줄, 초록 줄은 늘어나거나 바뀐 줄이다. 빨간 동그라미 번호는 그림 아래 설명과 짝이다.
+
+**sensor-worker**: 사용자 만들기 + `USER 10001` 두 줄이 늘었다 (나머지는 주석).
+
+![sensor-worker Dockerfile 변경](images/runbook21/b-diff-sensor-worker.png)
+
+**dashboard-api**: sensor-worker와 같은 두 줄이다.
+
+![dashboard-api Dockerfile 변경](images/runbook21/b-diff-dashboard-api.png)
+
+**web**: 사용자는 node 이미지에 원래 있는 `node`(1000)를 쓰고, 포트가 80 → 8080으로 바뀌어 `EXPOSE` · HEALTHCHECK · `CMD` 세 곳이 함께 바뀌었다. `.vite-temp` 폴더 한 줄이 늘었다.
+
+![web Dockerfile 변경](images/runbook21/b-diff-web.png)
 
 ---
 
