@@ -1,0 +1,116 @@
+# step2.4: Compose로 APP · DB를 함께 실행 (step2 ~ 2.3의 docker/up.sh · down.sh를 이 파일 하나로)
+# 레포 맨 위에서:
+#   docker compose up -d --build --wait      # 앱 3개 빌드 + 9개 띄우기 + healthy 될 때까지 기다림
+#   docker compose ps                        # 상태 확인
+#   docker compose run --rm simulator        # 시뮬레이터 (명령을 입력받음, quit으로 끝)
+#   docker compose run --rm simulator python -m sim.verify   # 자동 검증 16개
+#   docker compose down                      # 모두 끄고 지우기 (이미지는 남김)
+# 이미지 이름 바꾸기 (docker/up.sh와 같은 변수):
+#   IMAGE_PREFIX=goungbast251/ docker compose up -d --no-build --wait   # Docker Hub에 올린 앱 이미지로
+#   IMAGE_TAG=step2.3 docker compose up -d --no-build --wait             # 앱 3개를 다른 태그로
+#   TOOLS_TAG=...                                                        # 도구 이미지(iot-local · iot-simulator) 태그 (기본 step2)
+
+# 프로젝트 이름: 컨테이너 이름(iot-web-1 ...)과 네트워크 이름(iot_default) 앞에 붙는다
+name: iot
+
+# 여러 서비스가 함께 쓰는 설정을 한 번만 적고 아래에서 <<: *이름 으로 가져다 쓴다 (YAML 앵커)
+x-app-env: &app-env
+  # step2와 같은 공통 환경 변수 파일 (docker run --env-file docker/env.docker 대신)
+  env_file: docker/env.docker
+
+services:
+  # ---------- 1) AWS · IoT Core 대신 쓰는 공개 이미지 4개 (DB · 큐 · 알림 · MQTT) ----------
+  # 서비스 이름 = 다른 컨테이너가 찾는 주소 (env.docker의 mosquitto · dynamodb · elasticmq · moto)
+  mosquitto:
+    image: eclipse-mosquitto:2.0.20
+    command: mosquitto -c /mosquitto-no-auth.conf
+    ports:
+      - "1883:1883"           # 내 컴퓨터:컨테이너. 시뮬레이터를 컨테이너 밖에서 돌릴 때 씀
+
+  dynamodb:
+    image: amazon/dynamodb-local:2.5.4
+    command: -jar DynamoDBLocal.jar -inMemory -sharedDb   # 메모리에만 저장 → 다시 띄우면 비어 있음
+
+  elasticmq:
+    image: softwaremill/elasticmq-native:1.6.11
+    command: -Dnode-address.host=elasticmq                 # 큐 주소(URL)에 컨테이너 이름을 쓰게
+
+  moto:
+    image: motoserver/moto:5.1.4
+
+  # ---------- 2) 초기화: 큐 · 토픽 · 테이블을 만들고 끝나는 1회 서비스 ----------
+  # step2의 "tools 컨테이너 + docker exec tools python local/init_aws.py" 대신
+  init:
+    <<: *app-env
+    image: ${IMAGE_PREFIX:-}iot-local:${TOOLS_TAG:-step2}
+    # 위 4개는 켜지자마자 요청을 받지 못하므로 성공할 때까지 2초 간격으로 최대 30번 다시 함 (up.sh와 같음)
+    #   실패 중의 긴 오류는 숨기고, 성공하면 결과를, 30번 모두 실패하면 마지막 오류를 보여 준다
+    #   $$ = Compose 변수가 아니라 셸의 $ 라는 뜻
+    command:
+      - sh
+      - -c
+      - |
+        for i in $$(seq 1 30); do
+          if out=$$(python local/init_aws.py 2>&1); then echo "$$out"; exit 0; fi
+          echo "아직 준비 중... ($$i)"; sleep 2
+        done
+        echo "$$out"; exit 1
+    depends_on: [mosquitto, dynamodb, elasticmq, moto]
+    restart: "no"            # 끝나면 그대로 둔다 (Exited (0) = 성공)
+
+  # ---------- 3) 앱 ----------
+  # IoT Rule 대신 MQTT → SQS로 넘기는 브리지 (step2 이미지 그대로)
+  bridge:
+    <<: *app-env
+    image: ${IMAGE_PREFIX:-}iot-local:${TOOLS_TAG:-step2}
+    depends_on:
+      init:
+        condition: service_completed_successfully   # 초기화가 성공(종료 코드 0)한 뒤에 뜬다
+    restart: unless-stopped
+
+  sensor-worker:
+    <<: *app-env
+    image: ${IMAGE_PREFIX:-}iot-sensor-worker:${IMAGE_TAG:-step2.4}
+    build:                    # docker compose up --build / docker compose build 가 이 Dockerfile로 만든다
+      context: .
+      dockerfile: services/sensor-worker/Dockerfile
+    ports:
+      - "8081:8081"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  dashboard-api:
+    <<: *app-env
+    image: ${IMAGE_PREFIX:-}iot-dashboard-api:${IMAGE_TAG:-step2.4}
+    build:
+      context: .
+      dockerfile: services/dashboard-api/Dockerfile
+    ports:
+      - "8000:8000"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    image: ${IMAGE_PREFIX:-}iot-web:${IMAGE_TAG:-step2.4}
+    build:
+      context: .
+      dockerfile: services/web/Dockerfile
+    ports:
+      - "8080:8080"           # step2.1부터 web 컨테이너는 비루트(nginx UID 101)라 8080
+    depends_on:
+      dashboard-api:
+        condition: service_healthy   # /api를 넘길 dashboard-api가 healthy가 된 뒤에 뜬다
+    restart: unless-stopped
+
+  # ---------- 4) 시뮬레이터: 평소에는 안 뜨고, 필요할 때 docker compose run 으로 ----------
+  simulator:
+    <<: *app-env
+    image: ${IMAGE_PREFIX:-}iot-simulator:${TOOLS_TAG:-step2}
+    profiles: [sim]           # up에 포함되지 않음 (run으로 직접 부를 때만)
+    stdin_open: true          # docker run -it 의 -i
+    tty: true                 # docker run -it 의 -t
+    depends_on: [mosquitto, dashboard-api]
