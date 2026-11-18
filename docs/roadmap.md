@@ -137,6 +137,8 @@ EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실�
 | simulator | **WSL에서 24시간** (클러스터에 올리지 않음). verify를 돌릴 때만 끈다 |
 | verify | **필요할 때 직접 실행하는 Job** (CronJob은 쓰지 않음, 11/18 결정). 결과는 PVC에 저장 |
 | 새 이미지 | `goungbast251/iot-simulator:step3` (verify Job용). Docker Hub의 `:step2`는 커밋 `87293bb`(step2.1 이전) 이미지라 root로 실행돼 `runAsNonRoot`를 통과하지 못함. simulator 코드는 그 뒤로 안 바뀌었고 Dockerfile만 비루트(UID 10001). Docker Hub push는 사용자가 노트북에서 |
+| chart 밖에 두는 것 | **PVC `verify-results`와 Secret 3개(`aws-sensor-worker`, `aws-dashboard-api`, `iot-device-cert`)는 Helm chart · Kustomize에 넣지 않고 `kubectl`로 직접 관리** (11/18 결정). 원시 → Helm → Kustomize로 바꿀 때 지워지지 않게 (3.7 결과 보존, 키는 Git 밖). chart는 이름으로만 참조 |
+| 버전 고정 | Kubernetes v1.36(지원 종료 2027-06-28), Calico 3.33(1.35 ~ 1.37 테스트), Envoy Gateway **v1.10**(K8s 1.34 ~ 1.37, 지원 종료 2027-05-05). v1.8은 1.36 미지원 · 2026-11-08 지원 종료라 쓰지 않음 (11/18 확인) |
 | 비밀값 | 키 · 인증서 · kubeconfig · join 명령은 레포 밖 `~/.iot-step3/`에만. `.gitignore`에 안전장치 패턴 추가 (11/18) |
 
 필수 요소: 무중단 롤링 업데이트(readiness, 업데이트 파라미터, 정상 종료), Helm, Kustomize(base/overlay: EC2 · EKS), Gateway API로 노출, 리소스 요청 · 분산 배치 · PDB, 전용 ServiceAccount와 최소 권한.
@@ -170,6 +172,8 @@ verify(TC-01 ~ 16)는 simulator와 **같은 센서 6개**에 정해 둔 값을 �
 infra/step3/ec2/     create · stop · start · delete-cluster.sh
 infra/step3/aws/     create · delete-resources.sh, seed-thresholds.py, iam/*.json
 infra/step3/node/    prepare-node.sh, kubeadm-config.yaml, calico 수정값
+infra/step3/check/   probe-loop.sh (요청 실패 세기), check-seq.py (seq 연속성으로 데이터 누락 확인)
+deploy/kubectl/      chart 밖에서 직접 관리: pvc-verify-results.yaml, Secret 만드는 명령 안내 (값은 ~/.iot-step3/)
 deploy/raw/          원시 매니페스트 (3.6 ~ 3.11)
 deploy/charts/iot-app/
 deploy/kustomize/{base,overlays/ec2,overlays/eks}
@@ -178,24 +182,31 @@ docs/step3-runbook.md, docs/step3-report.md
 
 `infra/`, `deploy/`는 `.dockerignore`에 넣었다 (이미지 빌드 재료에서 뺌, 11/18).
 
+### 무중단 · 누락 측정 (3.9 · 3.10, 11/18 결정)
+
+| 스크립트 | 하는 일 | 쓰는 곳 |
+|---|---|---|
+| `infra/step3/check/probe-loop.sh` | WSL에서 Gateway NodePort로 `/api/sensors`와 `/`를 0.2초마다 부르고, 200이 아닌 응답과 연결 실패를 시각과 함께 센다. 끝나면 총 요청 · 실패 수 출력 | 3.9 기준선(probe · preStop 없음), 3.9 개선 후, 3.10 drain (PDB 있을 때 · 없을 때) |
+| `infra/step3/check/check-seq.py` | 지정한 시간대의 `iot_sensor_readings`를 센서별로 조회해 seq가 1씩 빠짐없이 이어지는지 확인 (같은 seq는 같은 키라 중복으로 쌓이지 않음). 빠진 seq 목록 출력 | 3.9 sensor-worker 교체 직후 (TTL 1시간이라 바로 실행) |
+
 ### 하위 단계
 
 | 단계 | 내용 | 완료 기준 |
 |---|---|---|
-| 3.0 클라우드 VM | 강의 01-04 스크립트에서 ORG · PROJECT만 변경. VPC 192.168.0.0/16, 서브넷 192.168.56.0/24, IGW, 라우팅 테이블. 보안 그룹: 같은 그룹 전체 허용 + 내 IP에서 22 · 30000-32767. Rocky 9, t3.medium, 30GB gp3, 사설 IP 고정. stop(worker 먼저), start(cp 먼저, 보안 그룹 IP 갱신), delete(역순) | 3대 접속, 사설 IP 통신 |
+| 3.0 클라우드 VM | 강의 01-04 스크립트에서 ORG · PROJECT만 변경. VPC 192.168.0.0/16, 서브넷 192.168.56.0/24, IGW, 라우팅 테이블. 보안 그룹: 같은 그룹 전체 허용(**프로토콜 `-1` = 모든 트래픽**. Calico IPIP는 IP 프로토콜 4라 "모든 TCP"로는 노드 간 Pod 통신이 안 됨) + 내 IP에서 22 · 30000-32767. **인스턴스 프로필(IAM 역할) 없음, IMDSv2 필수 · 홉 제한 1** (`--metadata-options HttpTokens=required,HttpPutResponseHopLimit=1`: Pod가 노드 자격 증명을 가져가지 못하게). Rocky 9, t3.medium, 30GB gp3, 사설 IP 고정. stop(**WSL simulator 먼저 끄기** → worker → cp), start(cp 먼저, 보안 그룹 IP 갱신 → 노드 Ready 후 simulator 켜기), delete(역순). 끈 동안 simulator가 돌면 SQS에 메시지가 쌓여(보관 4일) 켤 때 한꺼번에 처리되고 비용도 나감. t3는 기본 unlimited 크레딧이라 부하 시험은 짧게 | 3대 접속, 사설 IP 통신 |
 | 3.1 노드 준비 | 패키지 갱신 · 재부팅, hosts, chronyd, SELinux permissive, ip_forward, containerd SystemdCgroup, v1.36 저장소 exclude 고정, crictl, `--node-ip`. worker는 `prepare-node.sh` | `crictl` RuntimeApiVersion v1 |
 | 3.2 Control Plane | kubeadm-config(advertise .10, podSubnet · serviceSubnet, serverTLSBootstrap) → init, join 명령 보관(레포 밖), kubeconfig, static Pod 확인, NotReady 기록, 서빙 CSR 승인 | static Pod 4개 Running |
 | 3.3 worker 조인 | token create, join 2대, CSR 승인, label · taint 확인, 정지 · 기동 후 복귀 | 노드 3개 등록, 재기동 후 복귀 |
 | 3.4 Calico | 공식 calico.yaml에서 CIDR 10.244.0.0/16, IPIP Always, `IP_AUTODETECTION_METHOD=kubernetes-internal-ip` | 노드 Ready, 노드 간 Pod ping, DNS |
 | 3.5 AWS 서비스 | SQS + DLQ, SNS + 이메일, DynamoDB 6개 + TTL + seed, IoT 인증서(`~/.iot-step3/certs`), ATS 엔드포인트, IoT 정책(client ID `iot-sensor-sim` · `iot-sensor-verify`, Publish `sensors/*/telemetry`), IoT Rule + 역할 + 에러 로그, IAM 사용자 2명(실제 쓰는 호출만, 리소스 범위 제한)과 키, delete 스크립트 | WSL simulator → IoT Core → SQS 도착 |
 | 3.6 원시 매니페스트 | ns `iot`, ConfigMap(엔드포인트 변수 없이), Secret(`aws-sensor-worker`, `aws-dashboard-api`, `iot-device-cert`는 `kubectl create`로), 앱 3개 Deployment + Service, probe, runAsNonRoot, web init container, DynamoDB 확인 init container(dashboard-api · sensor-worker), verify Job. 확인 실습: Secret 키를 일부러 틀리게 → `Init:Error` 확인 후 되돌림 | port-forward로 16/16, 이메일 알림 |
-| 3.7 스토리지 | local-path 설치(WaitForFirstConsumer), PVC `verify-results` 바인딩 지연 관찰, verify Job 결과 로그를 PVC에 저장, PV nodeAffinity와 노드 고정 확인 | 두 번 실행한 결과 파일이 PVC에 남음 |
-| 3.8 Gateway API | Envoy Gateway Helm 설치, EnvoyProxy로 NodePort 고정(예: 30080), GatewayClass, Gateway, HTTPRoute(`/api` → dashboard-api:8000, `/` → web:8080), 선택: weight 분할 | 외부에서 화면 · API 접속 |
-| 3.9 무중단 롤링 | 기준선(probe · preStop 없이 교체할 때 실패 건수) → maxUnavailable 0, maxSurge 1, minReadySeconds 5, progressDeadlineSeconds 120, readiness 촘촘히, preStop sleep 5(web, api), sensor-worker grace 45초. 실패한 롤아웃 → `rollout undo` → 매니페스트 동기화 | 교체 중 요청 실패 0건, sensor-worker 교체 중 데이터 누락 · 중복 없음 |
-| 3.10 리소스 · 분산 · PDB | metrics-server, `top` 실측으로 requests · limits, QoS, replicas 2 + topologySpread(maxSkew 1, DoNotSchedule, nodeTaintsPolicy Honor, matchLabelKeys pod-template-hash), PDB minAvailable 1, 요청을 보내면서 drain, uncordon 후 재분산, PDB 없을 때와 비교 | drain 중 실패 0건 |
-| 3.11 전용 SA | SA 4개(sensor-worker, dashboard-api, web, verify) 토큰 끄기, serviceAccountName, 토큰 폴더 없음 · `auth can-i --list` 확인, SA와 IAM 대응표 | 4개 모두 토큰 없음 |
-| 3.12 Helm chart | `deploy/charts/iot-app`. values로 이미지 · replicas · resources · probe · 롤링 · 분산 · Secret 이름 · StorageClass · Gateway 분리. checksum/config 주석, lint, template + kubeconform, install, upgrade, history, rollback | 같은 시나리오 16/16 |
-| 3.13 Kustomize | cp에 helm · kustomize 설치. base는 helmCharts, overlays/ec2(local-path, NodePort, Secret envFrom, Docker Hub 이미지), overlays/eks(gp3, Secret 제거 patch, ECR 자리, 렌더링 검증만). `kustomize build --enable-helm \| kubectl apply`로 전환, 롤백은 Git 기준 | ec2 overlay로 16/16, eks overlay 렌더링 통과 |
+| 3.7 스토리지 | local-path 설치(WaitForFirstConsumer), PVC `verify-results`(`deploy/kubectl/pvc-verify-results.yaml`, `kubectl apply`로 직접) 바인딩 지연 관찰, UID 10001이 `/results`에 쓸 수 있는지 확인(local-path는 hostPath라 `fsGroup`이 소유자를 바꾸지 않음), verify Job 결과 로그를 PVC에 저장, PV nodeAffinity와 노드 고정 확인 | 두 번 실행한 결과 파일이 PVC에 남음 |
+| 3.8 Gateway API | Envoy Gateway **v1.10** Helm 설치, EnvoyProxy로 NodePort 고정(예: 30080), GatewayClass, Gateway, HTTPRoute(`/api` → dashboard-api:8000, `/` → web:8080), 선택: weight 분할 | 외부에서 화면 · API 접속 |
+| 3.9 무중단 롤링 | 기준선(probe · preStop 없이 교체할 때 실패 건수) → maxUnavailable 0, maxSurge 1, minReadySeconds 5, progressDeadlineSeconds 120, readiness 촘촘히, preStop sleep 5(web, api), sensor-worker grace 45초. 실패한 롤아웃 → `rollout undo` → 매니페스트 동기화 | 교체 중 요청 실패 0건 (`probe-loop.sh`), sensor-worker 교체 중 데이터 누락 없음 (`check-seq.py`) |
+| 3.10 리소스 · 분산 · PDB | metrics-server, `top` 실측으로 requests · limits, QoS, replicas 2 + topologySpread(maxSkew 1, DoNotSchedule, nodeTaintsPolicy Honor, matchLabelKeys pod-template-hash), PDB minAvailable 1, 요청을 보내면서 drain, uncordon 후 재분산, PDB 없을 때와 비교 | drain 중 실패 0건 (`probe-loop.sh`) |
+| 3.11 전용 SA | SA 4개(sensor-worker, dashboard-api, web, verify) 토큰 끄기, serviceAccountName, 토큰 폴더 없음 · `auth can-i --list` 확인, Pod에서 IMDS(169.254.169.254) 자격 증명을 못 가져오는지 확인, SA와 IAM 대응표 | 4개 모두 토큰 없음, IMDS 차단 |
+| 3.12 Helm chart | `deploy/charts/iot-app`. values로 이미지 · replicas · resources · probe · 롤링 · 분산 · Secret 이름 · PVC 이름 · Gateway 분리 (PVC · Secret 자체는 chart 밖). 전환: 원시 앱 리소스를 지우고(`kubectl delete -f deploy/raw/apps/`, PVC · Secret은 남음) `helm install`, 중단 시간 기록. checksum/config 주석, lint, template + kubeconform, install, upgrade, history, rollback | 같은 시나리오 16/16 |
+| 3.13 Kustomize | cp에 helm · kustomize 설치. base는 helmCharts, overlays/ec2(local-path, NodePort, Secret envFrom, Docker Hub 이미지), overlays/eks(Secret 참조 제거 patch, ECR 자리, 렌더링 검증만. gp3 PVC는 chart 밖 파일로 step4에서). 전환: `helm uninstall`(PVC · Secret은 chart 밖이라 남음) → `kustomize build --enable-helm \| kubectl apply`, 롤백은 Git 기준 | ec2 overlay로 16/16, eks overlay 렌더링 통과 |
 | 3.14 정리 | runbook과 report, step3 · step4 차이표, AWS와 EC2 삭제 후 고아 자원 0 확인 | 고아 자원 0 |
 
 ### 작업 규칙
