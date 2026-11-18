@@ -12,3 +12,14 @@ build/
 *.crt
 certs/
 out/
+
+# step3: 비밀값은 레포 밖 ~/.iot-step3/ 에만 둔다. 실수로 레포 안에 생겨도 올라가지 않게 막는 안전장치
+.iot-step3/
+# IAM 액세스 키 (aws iam create-access-key 출력 저장 · 콘솔에서 받은 CSV)
+access-key*.json
+*accessKeys.csv
+# 클러스터 관리자 kubeconfig와 노드 조인 명령(토큰 포함)
+admin.conf
+kubeconfig
+*.kubeconfig
+join-command*

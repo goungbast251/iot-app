@@ -44,3 +44,7 @@ out
 docker
 Jenkinsfile
 scripts
+
+# ---- step3: 클러스터 구축 스크립트 · 배포 파일 (이미지 실행에 필요 없음)
+infra
+deploy
