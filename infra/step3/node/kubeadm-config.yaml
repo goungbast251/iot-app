@@ -1,0 +1,24 @@
+# step3.2 kubeadm init 설정 파일 (강의 "Kubernetes Core" 02-03 kubeadm-config.yaml 과 같다)
+#   사용 (cp 노드에서): sudo kubeadm init --config kubeadm-config.yaml
+#   기본값과 다르게 정할 필드만 적는다. 기본값 전체는 kubeadm config print init-defaults
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  # apiserver가 클러스터에 알리는 주소 = cp의 사설 IP. 인증서 SAN에도 들어간다
+  advertiseAddress: 192.168.56.10
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+# 3.1에서 설치한 kubelet · kubeadm 1.36.5와 같게 고정 (안 적으면 인터넷의 최신 1.36.x를 쓴다)
+kubernetesVersion: v1.36.5
+networking:
+  # Pod IP 대역. 3.4 Calico 설정(CALICO_IPV4POOL_CIDR)과 같아야 한다
+  podSubnet: 10.244.0.0/16
+  # Service IP 대역 (기본값과 같지만 명시). VPC 192.168.0.0/16과 겹치지 않는다
+  serviceSubnet: 10.96.0.0/12
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+# kubelet 서빙 인증서(10250)를 클러스터 CA에서 받는다 → 노드마다 CSR 승인 필요 (3.2 · 3.3)
+#   3.10의 metrics-server가 kubelet 인증서를 검증할 수 있게 하려는 것
+serverTLSBootstrap: true
