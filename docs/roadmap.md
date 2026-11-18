@@ -132,6 +132,7 @@ EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실�
 | 권한 | 앱마다 전용 SA, `automountServiceAccountToken: false`. K8s API를 쓰는 Pod는 만들지 않음. 운영자 Role 없음 |
 | 앱 코드 | **수정 없음.** 이미지는 Docker Hub `goungbast251/*:step2.4` 그대로 |
 | readiness | dashboard-api는 `/healthz` 그대로 (`/readyz`는 만들지 않음, 11/18 결정) |
+| DynamoDB 연결 확인 | **시작 전 확인 + 관찰** (11/18 결정). ① dashboard-api · sensor-worker 모두 init container: 앱과 같은 이미지 · 같은 Secret으로 `iot_thresholds`에 GetItem 한 번 → 실패하면 `Init:Error`로 멈추고 앱은 뜨지 않음 (키 · 권한 · 리전 실수를 배포 때 잡음, 계획한 IAM 권한 안). ② 운영 중에는 관찰: dashboard-api `/api/*` 500, sensor-worker `sensor_worker_failures_total` 증가 · 재전달 → DLQ. readiness에 DynamoDB를 넣지 않는 이유: Pod 2개가 같은 DynamoDB를 쓰므로 빼도 받을 Pod가 없고 `/api` 전체가 503이 될 뿐 |
 | web `/api` 프록시 | nginx.conf가 Docker DNS(`resolver 127.0.0.11`)와 짧은 이름 `dashboard-api`를 쓴다 → **init container**가 Pod의 `/etc/resolv.conf` nameserver와 `dashboard-api.iot.svc.cluster.local`로 conf를 만들어 emptyDir로 넘김. web 코드 · 이미지는 그대로 |
 | simulator | **WSL에서 24시간** (클러스터에 올리지 않음). verify를 돌릴 때만 끈다 |
 | verify | **필요할 때 직접 실행하는 Job** (CronJob은 쓰지 않음, 11/18 결정). 결과는 PVC에 저장 |
@@ -187,7 +188,7 @@ docs/step3-runbook.md, docs/step3-report.md
 | 3.3 worker 조인 | token create, join 2대, CSR 승인, label · taint 확인, 정지 · 기동 후 복귀 | 노드 3개 등록, 재기동 후 복귀 |
 | 3.4 Calico | 공식 calico.yaml에서 CIDR 10.244.0.0/16, IPIP Always, `IP_AUTODETECTION_METHOD=kubernetes-internal-ip` | 노드 Ready, 노드 간 Pod ping, DNS |
 | 3.5 AWS 서비스 | SQS + DLQ, SNS + 이메일, DynamoDB 6개 + TTL + seed, IoT 인증서(`~/.iot-step3/certs`), ATS 엔드포인트, IoT 정책(client ID `iot-sensor-sim` · `iot-sensor-verify`, Publish `sensors/*/telemetry`), IoT Rule + 역할 + 에러 로그, IAM 사용자 2명(실제 쓰는 호출만, 리소스 범위 제한)과 키, delete 스크립트 | WSL simulator → IoT Core → SQS 도착 |
-| 3.6 원시 매니페스트 | ns `iot`, ConfigMap(엔드포인트 변수 없이), Secret(`aws-sensor-worker`, `aws-dashboard-api`, `iot-device-cert`는 `kubectl create`로), 앱 3개 Deployment + Service, probe, runAsNonRoot, web init container, verify Job | port-forward로 16/16, 이메일 알림 |
+| 3.6 원시 매니페스트 | ns `iot`, ConfigMap(엔드포인트 변수 없이), Secret(`aws-sensor-worker`, `aws-dashboard-api`, `iot-device-cert`는 `kubectl create`로), 앱 3개 Deployment + Service, probe, runAsNonRoot, web init container, DynamoDB 확인 init container(dashboard-api · sensor-worker), verify Job. 확인 실습: Secret 키를 일부러 틀리게 → `Init:Error` 확인 후 되돌림 | port-forward로 16/16, 이메일 알림 |
 | 3.7 스토리지 | local-path 설치(WaitForFirstConsumer), PVC `verify-results` 바인딩 지연 관찰, verify Job 결과 로그를 PVC에 저장, PV nodeAffinity와 노드 고정 확인 | 두 번 실행한 결과 파일이 PVC에 남음 |
 | 3.8 Gateway API | Envoy Gateway Helm 설치, EnvoyProxy로 NodePort 고정(예: 30080), GatewayClass, Gateway, HTTPRoute(`/api` → dashboard-api:8000, `/` → web:8080), 선택: weight 분할 | 외부에서 화면 · API 접속 |
 | 3.9 무중단 롤링 | 기준선(probe · preStop 없이 교체할 때 실패 건수) → maxUnavailable 0, maxSurge 1, minReadySeconds 5, progressDeadlineSeconds 120, readiness 촘촘히, preStop sleep 5(web, api), sensor-worker grace 45초. 실패한 롤아웃 → `rollout undo` → 매니페스트 동기화 | 교체 중 요청 실패 0건, sensor-worker 교체 중 데이터 누락 · 중복 없음 |
