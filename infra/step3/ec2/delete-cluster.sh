@@ -8,7 +8,7 @@ set -euo pipefail
 source "$(dirname "$0")/env.sh"
 
 # [추가] 실수로 실행하는 것을 막는다
-read -r -p "$PREFIX 의 EC2 3대 · 디스크 · 네트워크 · 키 페어를 모두 지운다. 계속하려면 delete 입력: " answer
+read -r -p "$PREFIX 의 EC2 3대 · 디스크 · 스냅샷 · 네트워크 · 키 페어를 모두 지운다. 계속하려면 delete 입력: " answer
 [ "$answer" = "delete" ] || { echo "취소"; exit 1; }
 
 IDS=$(aws ec2 describe-instances --filters "$F_ORG" "$F_PROJECT" \
@@ -21,6 +21,11 @@ if [ -n "$IDS" ]; then
   aws ec2 wait instance-terminated --instance-ids $IDS
   echo "terminated: $IDS"
 fi
+
+# [추가] snapshot-cluster.sh 로 만든 스냅샷 (지울 때까지 요금이 나간다)
+for SNAP in $(aws ec2 describe-snapshots --owner-ids self --filters "$F_ORG" "$F_PROJECT" --query 'Snapshots[].SnapshotId' --output text); do
+  aws ec2 delete-snapshot --snapshot-id "$SNAP" && echo "deleted: $SNAP"
+done
 
 for SG in $(aws ec2 describe-security-groups --filters "$F_ORG" "$F_PROJECT" --query 'SecurityGroups[].GroupId' --output text); do
   aws ec2 delete-security-group --group-id "$SG" > /dev/null && echo "deleted: $SG"
@@ -65,3 +70,4 @@ left subnets           "length(Subnets)"
 left route-tables      "length(RouteTables)"
 left internet-gateways "length(InternetGateways)"
 left vpcs              "length(Vpcs)"
+printf '%-18s %s\n' snapshots "$(aws ec2 describe-snapshots --owner-ids self --filters "$F_ORG" "$F_PROJECT" --query 'length(Snapshots)' --output text)"
