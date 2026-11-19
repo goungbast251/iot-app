@@ -1,0 +1,19 @@
+# step3.7 verify 결과 보관용 PVC — Helm chart · Kustomize 밖에서 kubectl apply로 직접 관리 (11/18 결정)
+#   chart를 지우고 다시 깔아도(3.12 · 3.13) 결과 파일이 남게 한다. chart는 이름(verify-results)으로만 참조
+#   local-path: WaitForFirstConsumer → 이 PVC를 쓰는 Pod(verify Job)가 처음 놓일 때 그 노드에 폴더를 만들고 묶인다
+#   reclaimPolicy Delete → 이 PVC를 지우면 노드의 결과 파일도 지워진다
+#   storage 1Gi는 신청 값일 뿐 local-path는 크기를 제한하지 않는다 (노드 디스크를 같이 쓴다)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: verify-results
+  namespace: iot
+  labels:
+    app.kubernetes.io/name: verify
+    app.kubernetes.io/part-of: iot
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 1Gi

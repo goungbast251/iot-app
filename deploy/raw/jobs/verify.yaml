@@ -1,9 +1,10 @@
 # step3.6 자동 검증 TC-01 ~ TC-16 (python -m sim.verify) — 필요할 때 사람이 직접 만든다 (CronJob 아님, 11/18 결정)
 #   실행: kubectl create -f verify.yaml   (generateName → 실행마다 verify-xxxxx 새 이름. apply가 아니라 create)
 #   ⚠ 먼저 WSL simulator를 끈다 (같은 센서 6개에 값을 보내므로 섞이면 실패한다)
-#   종료 코드: 0 통과 · 1 실패 · 2 연결 실패. 약 4분 (직전 알림이 5분 안이면 최대 5분 더)
+#   종료 코드: 0 통과 · 1 실패 · 2 연결 실패 · 3 /results에 못 씀. 약 4분 (직전 알림이 5분 안이면 최대 5분 더)
 #   TC-07 ~ 11은 실제 SNS 알림을 보낸다 → 이메일 여러 통 (정상)
-#   3.7에서 결과를 PVC verify-results에 남기도록 바꾼다
+#   step3.7: 화면 출력을 PVC verify-results(/results)에도 파일로 남긴다 (verify-<UTC 시각>.log, 실행마다 하나)
+#            PVC가 없으면 Pod가 Pending → 먼저 kubectl apply -f deploy/kubectl/pvc-verify-results.yaml
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -31,8 +32,24 @@ spec:
       containers:
         - name: verify
           image: goungbast251/iot-simulator:step3
-          command: ["python", "-m", "sim.verify"]
+          # 이미지(코드)는 그대로 두고 출력을 tee로 파일에도 쓴다. 종료 코드는 verify 것을 그대로 (pipefail)
+          command:
+            - bash
+            - -c
+            - |
+              set -o pipefail
+              f=/results/verify-$(date -u +%Y%m%dT%H%M%SZ).log
+              touch "$f" || { echo "/results에 쓸 수 없다 (uid $(id -u))" >&2; exit 3; }
+              echo "결과 파일: $f (노드 $NODE_NAME, uid $(id -u))"
+              python -m sim.verify 2>&1 | tee -a "$f"
+              rc=$?
+              echo "== /results (이 PVC에 쌓인 결과)"; ls -ln /results
+              exit $rc
           env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             - name: DASHBOARD_API_URL
               value: http://dashboard-api:8000         # 같은 네임스페이스의 Service 이름
             - name: SIM_MQTT_HOST
@@ -61,6 +78,8 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            - name: results                   # step3.7
+              mountPath: /results
       volumes:
         - name: certs
           secret:
@@ -68,3 +87,6 @@ spec:
             defaultMode: 0440               # 소유자 root, 그룹 10001(fsGroup)만 읽기
         - name: tmp
           emptyDir: {}
+        - name: results                       # step3.7: local-path(hostPath)라 fsGroup이 소유자를 바꾸지 않는다 → 폴더가 0777이라 UID 10001이 쓸 수 있다
+          persistentVolumeClaim:
+            claimName: verify-results
