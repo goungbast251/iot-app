@@ -9,7 +9,7 @@
 | verify Job 1회째 | 그때 PV가 생겨 **`Bound`**, 결과 파일 1개 |
 | PV · 노드 폴더 확인 | PV가 **한 노드에 고정**(nodeAffinity), 폴더 `0777`, 파일 주인 UID **10001** |
 | verify Job 2회째 | **같은 노드**에 놓이고 결과 파일 **2개** |
-| 확인 실습: 그 노드를 cordon | 새 Job이 `Pending` (`volume node affinity conflict`) → 되돌림 |
+| 확인 실습: 그 노드를 cordon | 새 Job이 `Pending` (`didn't match PersistentVolume's node affinity`) → 되돌림 |
 
 - 회색 상자 안의 명령을 **복사해서 붙여 넣고 Enter**만 누르면 된다. **모두 WSL**에서 실행한다 (`ssh cp` · `ssh worker1` 처럼 노드로 보낸다).
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
@@ -43,6 +43,7 @@
 
 | 항목 | 확인 (WSL) | 이렇게 나오면 됨 |
 | --- | --- | --- |
+| 클러스터 켜기 | `cd ~/iot-cloud/iot-app && bash infra/step3/ec2/start-cluster.sh` | 노드 표가 나오고 3대 `running` (3.6 끝에 `stop-step.sh`로 껐으므로) |
 | 3.6 완료 | `ssh cp kubectl get pods -n iot` | 앱 3개 **`Running`** `1/1` |
 | 최신 코드 | `cd ~/iot-cloud/iot-app && git pull && ls infra/step3/node deploy/kubectl` | `local-path-storage.yaml` · `pvc-verify-results.yaml` 있음 |
 | 노드 SSH | `for n in worker1 worker2; do ssh $n hostname; done` | `worker1` · `worker2` (3.0 `ssh_config`) |
@@ -115,9 +116,9 @@ verify Pod  /results  ── verify-20261120T....Z.log
 
 ### 2.4 verify Job 변경
 
-이미지(코드)는 그대로 두고 명령만 감쌌다:
+이미지(코드)는 그대로 두고 명령만 감쌌다. **설명용이다 — WSL에 붙여 넣지 않는다** (Pod 안에서 Job이 실행하는 내용이라, WSL에서 치면 `/results`가 없어 종료 코드 3으로 터미널이 닫힌다):
 
-```bash
+```txt
 set -o pipefail
 f=/results/verify-$(date -u +%Y%m%dT%H%M%SZ).log
 touch "$f" || { echo "/results에 쓸 수 없다 (uid $(id -u))" >&2; exit 3; }
@@ -257,7 +258,7 @@ ssh cp 'kubectl logs -n iot -f -l app.kubernetes.io/name=verify --tail=-1'
 결과: 16개 중 16개 통과
 == /results (이 PVC에 쌓인 결과)
 total 8
--rw-r--r-- 1 10001 10001 6xxx Nov 20 ..:.. verify-20261120T....Z.log
+-rw-r--r-- 1 10001 10001 2xxx Nov 20 ..:.. verify-20261120T....Z.log
 ```
 
 - 첫 줄 **`uid 10001`** · 끝 **`ls`에 파일 1개** = 루트가 아닌 사용자로 PVC에 썼다 (`touch` 실패면 여기까지 오지 않고 종료 코드 3).
@@ -302,7 +303,7 @@ worker2 /opt/local-path-provisioner/pvc-1a2b3c4d-...._iot_verify-results
 root:root 755 /opt/local-path-provisioner
 root:root 777 /opt/local-path-provisioner/pvc-1a2b3c4d-...._iot_verify-results
 total 8
--rw-r--r--. 1 10001 10001 6xxx Nov 20 ..:.. verify-20261120T....Z.log
+-rw-r--r--. 1 10001 10001 2xxx Nov 20 ..:.. verify-20261120T....Z.log
 ```
 
 - 폴더는 **`root:root 777`** = fsGroup(10001)이 적용되지 않았고(2.3), 누구나 쓸 수 있어서 UID 10001이 썼다.
@@ -352,8 +353,8 @@ ssh cp 'kubectl logs -n iot -f job/$(kubectl get jobs -n iot -l app.kubernetes.i
 결과: 16개 중 16개 통과
 == /results (이 PVC에 쌓인 결과)
 total 16
--rw-r--r-- 1 10001 10001 6xxx Nov 20 ..:.. verify-20261120T....Z.log
--rw-r--r-- 1 10001 10001 6xxx Nov 20 ..:.. verify-20261120T....Z.log
+-rw-r--r-- 1 10001 10001 2xxx Nov 20 ..:.. verify-20261120T....Z.log
+-rw-r--r-- 1 10001 10001 2xxx Nov 20 ..:.. verify-20261120T....Z.log
 ```
 
 **결과 파일 2개** = 이번 단계의 완료 기준. 1회째 Pod는 이미 끝나서 지워져도(또는 Job이 하루 뒤 지워져도) 파일은 PVC에 남아 있다.
@@ -383,13 +384,13 @@ node/worker2 cordoned
 job.batch/verify-vvvvv
 NAME                 READY   STATUS    RESTARTS   AGE
 verify-vvvvv-uuuuu   0/1     Pending   0          10s
-... FailedScheduling ... 0/3 nodes are available: 1 node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }, 1 node(s) had volume node affinity conflict, 1 node(s) were unschedulable. ...
+... FailedScheduling ... 0/3 nodes are available: 1 node(s) didn't match PersistentVolume's node affinity, 1 node(s) had untolerated taint(s), 1 node(s) were unschedulable. ... Preemption is not helpful for scheduling.
 ```
 
 | 노드 | 왜 못 가나 |
 | --- | --- |
 | cp | `control-plane` taint (3.3) |
-| 다른 worker | **`volume node affinity conflict`** = PV가 그 노드에 없다 |
+| 다른 worker | **`didn't match PersistentVolume's node affinity`** = PV가 그 노드에 없다 (버전에 따라 `volume node affinity conflict`로도 나온다) |
 | PV 노드 | **`unschedulable`** = 방금 cordon |
 
 local-path는 **노드에 묶인 저장소**라서, 그 노드가 없거나 못 쓰면 이 PVC를 쓰는 Pod는 **어디에도 갈 수 없다** (데이터가 다른 노드로 따라가지 않는다). EBS(step4)는 같은 가용 영역 안이면 다른 노드로 붙여 옮길 수 있다.
@@ -426,8 +427,8 @@ mkdir -p ~/iot-verify-results && scp "$NODE:$DIR/verify-*.log" ~/iot-verify-resu
 
 ==> /opt/local-path-provisioner/pvc-...._iot_verify-results/verify-20261120T....Z.log <==
 결과: 16개 중 16개 통과
--rw-r--r-- 1 <나> <나> 6xxx ... verify-20261120T....Z.log
--rw-r--r-- 1 <나> <나> 6xxx ... verify-20261120T....Z.log
+-rw-r--r-- 1 <나> <나> 2xxx ... verify-20261120T....Z.log
+-rw-r--r-- 1 <나> <나> 2xxx ... verify-20261120T....Z.log
 ```
 
 - 결과 파일은 레포 밖 `~/iot-verify-results/`로 받는다 (3.14 보고서 재료).
@@ -496,7 +497,7 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | verify 종료 코드 **3**, `/results에 쓸 수 없다` | 폴더 권한이 `0777`이 아님 | 6장 `stat`. ConfigMap `local-path-config`의 `setup`이 `mkdir -m 0777`인지 (원본 그대로여야 함) |
 | `Permission denied`인데 폴더는 `777` | SELinux enforcing | `ssh $NODE getenforce` → `Permissive`여야 함 (3.1). 바뀌었으면 3.1 다시 |
 | 2회째 Pod가 1회째와 다른 노드 | PVC를 지웠다 다시 만듦 (새 PV) | `kubectl get pv` AGE 확인. 이전 결과는 지워졌다 |
-| 8장 Pending 메시지에 `volume node affinity conflict`가 없음 | 다른 worker도 cordon · NotReady | `kubectl get nodes` |
+| 8장 Pending 메시지에 `didn't match PersistentVolume's node affinity`가 없음 | 다른 worker도 cordon · NotReady | `kubectl get nodes` |
 | 8장 뒤 verify가 돌기 시작함 | Job을 지우기 전에 uncordon | `kubectl delete job -n iot <이름>` (이미 생긴 결과 파일은 3회째로 남는다) |
 | `ssh worker2`가 안 됨 | `ssh_config`에 이름 없음 · 노드 IP 바뀜 | `start-cluster.sh`가 다시 쓴 `ssh_config` 확인 (3.0) |
 
@@ -514,7 +515,7 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | 권한 | 폴더 `root:root 777`, 파일 주인 **10001** (fsGroup 미적용) | 5 · 6장 |
 | 노드 고정 | PV nodeAffinity = verify가 돈 노드, 2회째도 같은 노드 | 6 · 7장 |
 | **결과 보관** | **두 번 실행한 결과 파일 2개가 PVC에 남음, 둘 다 16/16** | 7 · 9장 |
-| 확인 실습 | cordon → `volume node affinity conflict` · `Pending` → Job 삭제 · uncordon | 8장 |
+| 확인 실습 | cordon → `didn't match PersistentVolume's node affinity` · `Pending` → Job 삭제 · uncordon | 8장 |
 | 정리 | `stop-step.sh` 끝에 **`시간당 요금 없음`** (EC2 3대 `stopped`) | 10장 |
 
 ### 상태 (시작 → 끝)
