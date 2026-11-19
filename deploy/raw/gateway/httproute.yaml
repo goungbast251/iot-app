@@ -1,0 +1,29 @@
+# step3.8 경로: /api → dashboard-api:8000, 나머지(/) → web:8080
+#   더 긴 접두어가 먼저 맞으므로 적는 순서와 상관없이 /api/... 는 dashboard-api로 간다
+#   web nginx 안의 /api 프록시는 밖에서는 더 이상 거치지 않는다 (port-forward로 들어올 때만 쓰임)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: iot
+  namespace: iot
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  parentRefs:
+    - name: iot-gw
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: dashboard-api
+          port: 8000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 8080
