@@ -1,0 +1,20 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ConnectAsSimulatorOrVerify",
+      "Effect": "Allow",
+      "Action": "iot:Connect",
+      "Resource": [
+        "arn:aws:iot:REGION:ACCOUNT_ID:client/iot-sensor-sim",
+        "arn:aws:iot:REGION:ACCOUNT_ID:client/iot-sensor-verify"
+      ]
+    },
+    {
+      "Sid": "PublishTelemetryOnly",
+      "Effect": "Allow",
+      "Action": "iot:Publish",
+      "Resource": "arn:aws:iot:REGION:ACCOUNT_ID:topic/sensors/*/telemetry"
+    }
+  ]
+}

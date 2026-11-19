@@ -1,0 +1,45 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReceiveFromIngestQueue",
+      "Effect": "Allow",
+      "Action": ["sqs:GetQueueUrl", "sqs:ReceiveMessage", "sqs:DeleteMessage"],
+      "Resource": "arn:aws:sqs:REGION:ACCOUNT_ID:iot-ingest-queue"
+    },
+    {
+      "Sid": "PublishAlerts",
+      "Effect": "Allow",
+      "Action": "sns:Publish",
+      "Resource": "arn:aws:sns:REGION:ACCOUNT_ID:iot-alert-topic"
+    },
+    {
+      "Sid": "ReadThresholds",
+      "Effect": "Allow",
+      "Action": ["dynamodb:Scan", "dynamodb:GetItem"],
+      "Resource": "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_thresholds"
+    },
+    {
+      "Sid": "SensorState",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:UpdateItem"],
+      "Resource": "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_sensor_state"
+    },
+    {
+      "Sid": "AppendOnlyTables",
+      "Effect": "Allow",
+      "Action": "dynamodb:PutItem",
+      "Resource": [
+        "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_sensor_readings",
+        "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_anomalies",
+        "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_alert_history"
+      ]
+    },
+    {
+      "Sid": "AlertDedup",
+      "Effect": "Allow",
+      "Action": ["dynamodb:PutItem", "dynamodb:DeleteItem"],
+      "Resource": "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_alert_dedup"
+    }
+  ]
+}
