@@ -516,6 +516,42 @@ aws sqs get-queue-attributes --queue-url "$INGEST_QUEUE_URL" --attribute-names A
 
 > 모두 지우는 것은 3.14: `bash infra/step3/aws/delete-resources.sh` (`delete` 입력 → 거꾸로 지우고 남은 개수 0 확인, 레포 밖 인증서 · 키 파일도 지움).
 
+### 9.1 단계를 마칠 때: 요금 멈추기
+
+3.5부터는 AWS 서비스를 쓰므로 **단계를 마칠 때마다** 아래 한 줄로 요금이 붙는 것을 멈춘다 (클러스터를 켜 두었다면 EC2도 정지).
+
+```bash
+cd ~/iot-cloud/iot-app
+bash infra/step3/stop-step.sh
+```
+
+**이렇게 보이면 성공** (끝 부분):
+
+```txt
+== 4/4 남은 요금 점검 (리전 ap-northeast-2)
+iot-step3-instance-cp	stopped	-
+iot-step3-instance-worker1	stopped	-
+iot-step3-instance-worker2	stopped	-
+EBS 볼륨          3개 · 90GB   (정지해도 과금. 지우는 것은 3.14)
+Elastic IP        0개           (0이어야 함)
+NAT Gateway       0개           (0이어야 함)
+Load Balancer     0개           (0이어야 함, step3는 NodePort)
+SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 보내는 중)
+...
+끝: 시간당 요금 없음. 남는 것은 EBS 90GB 저장 요금뿐이다.
+다음 단계 시작: bash infra/step3/ec2/start-cluster.sh
+```
+
+| 스크립트가 하는 일 | 이유 |
+| --- | --- |
+| 1 WSL simulator · port-forward 끄기 | simulator가 돌면 IoT Core 연결 · 메시지 · SQS · DynamoDB 요청이 계속 과금된다 |
+| 2 verify Job이 돌고 있으면 멈춤 | 중간에 끄면 결과가 남지 않는다 (끝난 뒤 다시 실행) |
+| 3 EC2 정지 (`stop-cluster.sh`, worker → cp) | **가장 큰 요금** (t3.medium 3대 · 공인 IPv4 3개는 켜져 있는 시간만큼) |
+| 4 남은 요금 점검 | 인스턴스 모두 `stopped`, Elastic IP · NAT · LB 0개, 큐에 쌓이는 메시지 없음 |
+
+- **지우지는 않는다.** SQS · SNS · DynamoDB(온디맨드) · IoT Core · Logs는 **쓴 만큼만** 과금되므로 보내는 쪽만 끄면 0에 가깝고, 다음 단계에서 그대로 이어 쓴다. 정지한 동안 남는 요금은 **EBS 90GB 저장**뿐이다. 모두 지우는 것은 3.14.
+- 다음 단계를 시작할 때는 `bash infra/step3/ec2/start-cluster.sh` (노드 Ready 확인 후 진행). simulator는 켜지 않는다.
+
 ---
 
 ## 10. 문제 해결
@@ -587,7 +623,7 @@ AWS CLI v1이다. `aws --version`이 `aws-cli/2.`로 시작해야 한다 (3.0에
 | **데이터 경로** | **WSL simulator(8883 mTLS) → IoT Core → 규칙 → SQS 도착, `received_at` 붙음** | 6장 |
 | 거부 | 다른 client ID 연결 거부, 비JSON은 큐에 안 들어감 | 7장 |
 | 최소 권한 | 앱 키로 허락한 호출만 됨 (ListTables · DLQ · PutItem 거부) | 8장 |
-| 정리 | 큐 0건 | 9장 |
+| 정리 | 큐 0건, `stop-step.sh` 끝에 **`시간당 요금 없음`** | 9장 · 9.1 |
 
 ### 상태 (시작 → 끝)
 

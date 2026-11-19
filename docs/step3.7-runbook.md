@@ -438,7 +438,41 @@ mkdir -p ~/iot-verify-results && scp "$NODE:$DIR/verify-*.log" ~/iot-verify-resu
 
 ## 10. 끄고 켤 때 · 다음 단계로 넘기는 것
 
-- **끄고 켜도 결과는 남는다.** 폴더는 노드의 EBS 루트 디스크에 있고, EC2 정지 · 시작은 디스크를 지우지 않는다. 순서는 3.6과 같다 (simulator가 꺼져 있는지 확인 → `stop-cluster.sh`).
+**단계를 마칠 때 (요금 멈추기)**: 3.6 10장과 같다. 이 한 줄을 실행한다.
+
+```bash
+cd ~/iot-cloud/iot-app
+bash infra/step3/stop-step.sh
+```
+
+**이렇게 보이면 성공** (끝 부분):
+
+```txt
+== 4/4 남은 요금 점검 (리전 ap-northeast-2)
+iot-step3-instance-cp	stopped	-
+iot-step3-instance-worker1	stopped	-
+iot-step3-instance-worker2	stopped	-
+EBS 볼륨          3개 · 90GB   (정지해도 과금. 지우는 것은 3.14)
+Elastic IP        0개           (0이어야 함)
+NAT Gateway       0개           (0이어야 함)
+Load Balancer     0개           (0이어야 함, step3는 NodePort)
+SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 보내는 중)
+...
+끝: 시간당 요금 없음. 남는 것은 EBS 90GB 저장 요금뿐이다.
+다음 단계 시작: bash infra/step3/ec2/start-cluster.sh
+```
+
+| 스크립트가 하는 일 | 이유 |
+| --- | --- |
+| 1 WSL simulator · port-forward 끄기 | simulator가 돌면 IoT Core 연결 · 메시지 · SQS · DynamoDB 요청이 계속 과금된다 |
+| 2 verify Job이 돌고 있으면 멈춤 | 중간에 끄면 결과가 남지 않는다 (끝난 뒤 다시 실행) |
+| 3 EC2 정지 (`stop-cluster.sh`, worker → cp) | **가장 큰 요금** (t3.medium 3대 · 공인 IPv4 3개는 켜져 있는 시간만큼) |
+| 4 남은 요금 점검 | 인스턴스 모두 `stopped`, Elastic IP · NAT · LB 0개, 큐에 쌓이는 메시지 없음 |
+
+- **지우지는 않는다.** SQS · SNS · DynamoDB(온디맨드) · IoT Core · Logs는 **쓴 만큼만** 과금되므로 보내는 쪽만 끄면 0에 가깝고, 다음 단계에서 그대로 이어 쓴다. 정지한 동안 남는 요금은 **EBS 90GB 저장**뿐이다. 모두 지우는 것은 3.14.
+- 다음 단계를 시작할 때는 `bash infra/step3/ec2/start-cluster.sh` (노드 Ready 확인 후 진행). simulator는 켜지 않는다.
+
+- **끄고 켜도 결과는 남는다.** 폴더는 노드의 EBS 루트 디스크에 있고, EC2 정지 · 시작은 디스크를 지우지 않는다. 다음에 켜면 PV 노드(6장)에 그대로 있다.
 - **지워지는 경우**: PVC 삭제(`reclaimPolicy: Delete`), 그 노드 EC2 삭제(3.14). PVC는 chart 밖이라 3.12 · 3.13에서 앱을 지우고 다시 깔아도 남는다.
 - 지금 Job은 실행마다 파일을 하나씩 더한다. 오래된 파일을 지우는 것은 넣지 않았다 (한 개에 수 KB).
 
@@ -481,6 +515,7 @@ mkdir -p ~/iot-verify-results && scp "$NODE:$DIR/verify-*.log" ~/iot-verify-resu
 | 노드 고정 | PV nodeAffinity = verify가 돈 노드, 2회째도 같은 노드 | 6 · 7장 |
 | **결과 보관** | **두 번 실행한 결과 파일 2개가 PVC에 남음, 둘 다 16/16** | 7 · 9장 |
 | 확인 실습 | cordon → `volume node affinity conflict` · `Pending` → Job 삭제 · uncordon | 8장 |
+| 정리 | `stop-step.sh` 끝에 **`시간당 요금 없음`** (EC2 3대 `stopped`) | 10장 |
 
 ### 상태 (시작 → 끝)
 

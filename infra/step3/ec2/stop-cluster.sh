@@ -9,7 +9,7 @@ source "$(dirname "$0")/env.sh"
 # [추가] WSL simulator가 돌고 있으면 끄라고 알린다
 #   클러스터가 꺼진 동안 simulator가 돌면 SQS에 메시지가 쌓이고(보관 4일), 켤 때 한꺼번에 처리된다
 if pgrep -f 'python -m sim' > /dev/null 2>&1; then
-  echo "WSL에서 simulator가 돌고 있다. simulator 터미널에서 quit 으로 먼저 끈 뒤 다시 실행한다." >&2
+  echo "WSL에서 simulator가 돌고 있다. pkill -f 'python -m sim' 으로 먼저 끈 뒤 다시 실행한다 (또는 bash infra/step3/stop-step.sh)." >&2
   exit 1
 fi
 

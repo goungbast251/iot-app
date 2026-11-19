@@ -550,13 +550,39 @@ DynamoDB OK: iot_thresholds temp crit_high=33
 
 ## 10. 끄고 켤 때 · 다음 단계로 넘기는 것
 
-**끌 때 (순서 중요)**:
+**단계를 마칠 때 (요금 멈추기)**: 3.5부터는 단계가 끝날 때마다 이 한 줄을 실행한다.
 
 ```bash
-pkill -f 'python -m sim'                       # 1. 혹시 켜 둔 simulator가 있으면 먼저 (안 끄면 큐에 쌓이고 요금)
-# 7.1 port-forward 터미널은 Ctrl+C
-bash infra/step3/ec2/stop-cluster.sh           # 2. 클러스터
+cd ~/iot-cloud/iot-app
+bash infra/step3/stop-step.sh
 ```
+
+**이렇게 보이면 성공** (끝 부분):
+
+```txt
+== 4/4 남은 요금 점검 (리전 ap-northeast-2)
+iot-step3-instance-cp	stopped	-
+iot-step3-instance-worker1	stopped	-
+iot-step3-instance-worker2	stopped	-
+EBS 볼륨          3개 · 90GB   (정지해도 과금. 지우는 것은 3.14)
+Elastic IP        0개           (0이어야 함)
+NAT Gateway       0개           (0이어야 함)
+Load Balancer     0개           (0이어야 함, step3는 NodePort)
+SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 보내는 중)
+...
+끝: 시간당 요금 없음. 남는 것은 EBS 90GB 저장 요금뿐이다.
+다음 단계 시작: bash infra/step3/ec2/start-cluster.sh
+```
+
+| 스크립트가 하는 일 | 이유 |
+| --- | --- |
+| 1 WSL simulator · port-forward 끄기 | simulator가 돌면 IoT Core 연결 · 메시지 · SQS · DynamoDB 요청이 계속 과금된다 |
+| 2 verify Job이 돌고 있으면 멈춤 | 중간에 끄면 결과가 남지 않는다 (끝난 뒤 다시 실행) |
+| 3 EC2 정지 (`stop-cluster.sh`, worker → cp) | **가장 큰 요금** (t3.medium 3대 · 공인 IPv4 3개는 켜져 있는 시간만큼) |
+| 4 남은 요금 점검 | 인스턴스 모두 `stopped`, Elastic IP · NAT · LB 0개, 큐에 쌓이는 메시지 없음 |
+
+- **지우지는 않는다.** SQS · SNS · DynamoDB(온디맨드) · IoT Core · Logs는 **쓴 만큼만** 과금되므로 보내는 쪽만 끄면 0에 가깝고, 다음 단계에서 그대로 이어 쓴다. 정지한 동안 남는 요금은 **EBS 90GB 저장**뿐이다. 모두 지우는 것은 3.14.
+- 다음 단계를 시작할 때는 `bash infra/step3/ec2/start-cluster.sh` (노드 Ready 확인 후 진행). simulator는 켜지 않는다.
 
 **켤 때**: `start-cluster.sh` → `ssh cp kubectl get pods -n iot` 에서 3개 `Running` 확인. simulator는 **확인할 일이 있을 때만** 7장 첫 상자로 켜고, 끝나면 7.2로 끈다.
 
@@ -614,6 +640,7 @@ bash infra/step3/ec2/stop-cluster.sh           # 2. 클러스터
 | **데이터 경로** | **WSL simulator → IoT Core → SQS → worker → DynamoDB → api → web, 센서 6개 `online`** | 7장 |
 | **verify** | **`결과: 16개 중 16개 통과`, 알림 이메일 수신** | 8장 |
 | 확인 실습 | 틀린 키 → 새 Pod `Init:Error`, 옛 Pod로 `200` 유지, 되돌린 뒤 `Running` | 9장 |
+| 정리 | `stop-step.sh` 끝에 **`시간당 요금 없음`** (simulator 꺼짐, EC2 3대 `stopped`) | 10장 |
 
 ### 상태 (시작 → 끝)
 

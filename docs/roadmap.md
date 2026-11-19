@@ -172,6 +172,7 @@ verify(TC-01 ~ 16)는 simulator와 **같은 센서 6개**에 정해 둔 값을 �
 infra/step3/ec2/     create · stop · start · delete-cluster.sh
 infra/step3/aws/     create · delete-resources.sh, seed-thresholds.py, iam/*.json
 infra/step3/node/    prepare-node.sh, kubeadm-config.yaml, calico 수정값
+infra/step3/stop-step.sh   단계를 마칠 때 요금 멈추기 (simulator · EC2 정지 + 점검)
 infra/step3/check/   probe-loop.sh (요청 실패 세기), check-seq.py (seq 연속성으로 데이터 누락 확인)
 deploy/kubectl/      chart 밖에서 직접 관리: pvc-verify-results.yaml, Secret 만드는 명령 안내 (값은 ~/.iot-step3/)
 deploy/raw/          원시 매니페스트 (3.6 ~ 3.11)
@@ -214,6 +215,7 @@ docs/step3-runbook.md, docs/step3-report.md
 - 안내서(runbook)는 step2.x와 같은 형식: 명령 복사 · 붙여 넣기만으로 같은 결과, 단계마다 완료 기준과 확인 방법, 실제 화면 그림
 - 공인 IP는 기동할 때마다 바뀐다 (start 스크립트가 보안 그룹을 갱신)
 - verify가 도는 동안 WSL simulator는 끈다
+- **3.5부터 각 단계를 마칠 때마다 `bash infra/step3/stop-step.sh`** (11/19): simulator · port-forward 끄기 → EC2 정지 → 남은 요금 점검(인스턴스 `stopped`, EIP · NAT · LB 0개, 큐 0). AWS 서비스는 지우지 않는다 (쓴 만큼 과금이라 보내는 쪽만 끄면 0에 가깝다). 남는 것은 EBS 90GB 저장 요금뿐. 각 runbook 끝에 이 단계를 넣는다
 - t3.medium 자원이 부족하면 3.10에서 다시 판단한다
 - 사용자 확인 없이 AWS 리소스를 만들거나 지우지 않는다. Docker Hub push는 사용자가 직접 한다
 
