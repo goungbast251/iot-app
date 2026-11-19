@@ -1,0 +1,7 @@
+# step3.6 앱 3개 · verify Job이 들어가는 네임스페이스
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: iot
+  labels:
+    app.kubernetes.io/part-of: iot

@@ -1,0 +1,18 @@
+# step3.6 앱 공통 설정 (계정과 상관없는 값만. 계정 · 엔드포인트 값은 ConfigMap iot-aws, 키는 Secret — deploy/kubectl/create-secrets.sh)
+#   AWS_ENDPOINT_URL 은 넣지 않는다 → boto3가 리전으로 실제 AWS 주소를 찾는다 (step1 ~ 2.4와의 유일한 차이)
+#   큐 · 테이블 이름은 코드 기본값과 같아 넣지 않아도 되지만, 무엇을 쓰는지 보이도록 적는다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iot-app-config
+  namespace: iot
+  labels:
+    app.kubernetes.io/part-of: iot
+data:
+  AWS_REGION: ap-northeast-2
+  AWS_DEFAULT_REGION: ap-northeast-2
+  TABLE_PREFIX: iot_
+  INGEST_QUEUE_NAME: iot-ingest-queue
+  # sensor-worker 코드 기본값은 8080. step2부터 8081을 썼고 probe · Service도 8081 (빠뜨리면 probe 실패로 재시작 반복)
+  WORKER_HTTP_PORT: "8081"
+  PYTHONUNBUFFERED: "1"

@@ -1,0 +1,99 @@
+# step3.6 dashboard-api: DynamoDB 읽기 전용 REST API (/api/*), /healthz
+#   자격 증명은 Secret aws-dashboard-api (IAM 사용자 iot-step3-dashboard-api, 쓰기 권한 없음)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard-api
+  namespace: iot
+  labels:
+    app.kubernetes.io/name: dashboard-api
+    app.kubernetes.io/part-of: iot
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: dashboard-api
+        app.kubernetes.io/part-of: iot
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        # 시작 전 확인 (sensor-worker와 같은 방법, 이 앱의 키로)
+        - name: check-dynamodb
+          image: goungbast251/iot-dashboard-api:step2.4
+          command:
+            - python
+            - -c
+            - |
+              import os, boto3
+              table = boto3.resource("dynamodb").Table(os.environ.get("TABLE_PREFIX", "iot_") + "thresholds")
+              item = table.get_item(Key={"sensor_type": "temp"}).get("Item")
+              assert item, f"{table.name} 에 temp 항목이 없다 (3.5 seed 확인)"
+              print(f"DynamoDB OK: {table.name} temp crit_high={item['crit_high']}", flush=True)
+          envFrom:
+            - configMapRef:
+                name: iot-app-config
+            - secretRef:
+                name: aws-dashboard-api
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+      containers:
+        - name: dashboard-api
+          image: goungbast251/iot-dashboard-api:step2.4
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: iot-app-config
+            - secretRef:
+                name: aws-dashboard-api
+          # readiness는 /healthz 그대로 (DynamoDB를 넣지 않는다, 11/18 결정). 3.9에서 간격을 다듬는다
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard-api
+  namespace: iot
+  labels:
+    app.kubernetes.io/name: dashboard-api
+    app.kubernetes.io/part-of: iot
+spec:
+  selector:
+    app.kubernetes.io/name: dashboard-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
