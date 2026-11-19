@@ -503,7 +503,7 @@ aws sqs get-queue-attributes --queue-url "$INGEST_QUEUE_URL" --attribute-names A
 
 **이렇게 보이면 성공**: `0	0` (비우기는 최대 60초 걸린다).
 
-> **simulator는 아직 계속 돌리지 않는다.** 24시간 실행은 3.6에서 sensor-worker가 뜬 뒤 시작한다 (받는 쪽 없이 돌리면 큐에 쌓이고 4일 뒤 버려진다).
+> **simulator는 켜 두지 않는다.** 3.6부터도 확인할 때만 켜고 끝나면 끈다 (받는 쪽 없이 돌리면 큐에 쌓이고 4일 뒤 버려진다. 켜 둔 만큼 요청 요금도 나간다).
 
 3.6에서 쓰는 것:
 
@@ -596,7 +596,7 @@ AWS CLI v1이다. `aws --version`이 `aws-cli/2.`로 시작해야 한다 (3.0에
 | 클러스터 | 3노드 `Ready` | 변화 없음 |
 | AWS 서비스 | EC2 · VPC만 | + SQS 2 · SNS 1(이메일) · DynamoDB 6 · Logs 1 · IoT 규칙 · 정책 · 인증서 · IAM 역할 1 · 사용자 2 |
 | 레포 밖 비밀값 | EC2 키 · ssh_config · join 명령 | + `certs/` · `keys/` · `aws.env` · `sim.env` |
-| simulator | step1 로컬 | IoT Core로 발행 확인 (계속 실행은 3.6부터) |
+| simulator | step1 로컬 | IoT Core로 발행 확인 (꺼 둠. 3.6부터 확인할 때만 켬) |
 
 ### 실제 실행 결과 (실행 후 채움)
 

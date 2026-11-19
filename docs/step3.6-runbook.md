@@ -8,13 +8,13 @@
 | ns `iot` · ConfigMap `iot-app-config` | 계정과 상관없는 공통 설정 |
 | `create-secrets.sh` | Secret 3개 + ConfigMap `iot-aws` (값은 `~/.iot-step3/`에서, Git에 없음) |
 | 앱 3개 Deployment + Service | init container 통과 → 3개 `Running` · `1/1` |
-| WSL simulator 24시간 실행 | port-forward로 화면 · API 확인, 센서 6개 online, 큐 0 근처 |
+| WSL simulator **확인할 때만** 켜기 | port-forward로 화면 · API 확인, 센서 6개 online, 큐 0 근처 → **끝나면 끔** |
 | **verify Job** | **`결과: 16개 중 16개 통과`**, 알림 이메일 |
 | 확인 실습: Secret 키를 틀리게 | 새 Pod `Init:Error` → 옛 Pod가 계속 응답 → 되돌림 |
 
 - 회색 상자 안의 명령을 **복사해서 붙여 넣고 Enter**만 누르면 된다. 이번 단계도 **모두 WSL**에서 실행한다. `kubectl`은 `ssh cp "kubectl ..."`로 부른다.
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
-- **비용**: 새로 만드는 AWS 리소스는 없다. simulator를 켜 두는 동안 IoT Core · SQS · DynamoDB 요청 수만큼 과금된다 (5초마다 6건).
+- **비용**: 새로 만드는 AWS 리소스는 없다. simulator가 켜져 있는 동안 IoT Core · SQS · DynamoDB 요청 수만큼 과금된다 (5초마다 6건). 그래서 **simulator는 확인할 때만 켜고, 끝나면 바로 끈다.**
 
 > **이 문서의 출력은 아직 실제 결과가 아니다.** YAML은 구문 · 이름 연결(selector · 볼륨 · probe 포트)을 검사했고, `create-secrets.sh`는 가짜 `ssh`로 만든 목록을, init container 두 개는 스크립트만 따로(DynamoDB 흉내 서버 · 가짜 resolv.conf) 돌려 확인했다. 실제 클러스터에서 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
 > Pod 이름 뒤 글자(`-7c9d...`) · IP · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
@@ -31,7 +31,7 @@
 - 4. 매니페스트를 cp로 복사 · ns · 공통 ConfigMap
 - 5. Secret 3개 + ConfigMap iot-aws
 - 6. 앱 3개 배포
-- 7. simulator 켜고 화면 · API 확인
+- 7. simulator 켜고 화면 · API 확인 · 끄기
 - 8. verify Job (16/16)
 - 9. 확인 실습: Secret 키를 틀리게 → Init:Error
 - 10. 끄고 켤 때 · 다음 단계로 넘기는 것
@@ -341,9 +341,9 @@ endpoints/web             10.244.x.x:8080
 
 ---
 
-## 7. simulator 켜고 화면 · API 확인
+## 7. simulator 켜고 화면 · API 확인 · 끄기
 
-이제 큐를 받는 worker가 있으므로 **WSL simulator를 계속 돌린다** (3.5 9장에서 미뤄 둔 것).
+이제 큐를 받는 worker가 있으므로 simulator를 켜서 전 경로를 확인한다. **계속 켜 두지 않는다** — 확인이 끝나면 7.2에서 끈다 (켜 둔 만큼 요청 요금이 나가고, 8장 verify와 섞이면 안 된다).
 
 ```bash
 cd ~/iot-cloud/iot-app/simulator
@@ -361,7 +361,7 @@ sleep 15; tail -3 ~/.iot-step3/sim.log
 ... INFO sim.simulator: 시작: 센서 6개, 주기 5.0초, seq 시작값 17........
 ```
 
-- 터미널을 닫아도 계속 돈다 (`nohup ... &`). 끄는 것은 `pkill -f 'python -m sim'` (8장 · 10장).
+- 터미널을 닫아도 계속 돈다 (`nohup ... &`). **잊지 말고 7.2에서 끈다** (`pkill -f 'python -m sim'`).
 - 로그는 레포 밖 `~/.iot-step3/sim.log`에 쌓인다.
 
 worker가 받고 있는지:
@@ -414,11 +414,24 @@ temp-r02-01 online
 
 > 화면 그림: 대시보드 · `kubectl get pods -o wide` · `curl` 결과를 찍는다.
 
+### 7.2 확인이 끝나면 simulator 끄기
+
+```bash
+pkill -f 'python -m sim'; sleep 2; pgrep -f 'python -m sim' || echo "simulator 꺼짐"
+source ~/.iot-step3/aws.env; sleep 30
+aws sqs get-queue-attributes --queue-url "$INGEST_QUEUE_URL" --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --query Attributes --output text
+```
+
+**이렇게 보이면 성공**: `simulator 꺼짐`, 큐 **`0	0`** (남은 메시지를 worker가 다 처리했다).
+
+- 이제 대시보드의 센서는 1 ~ 2분 뒤 `stale` → `offline`이 된다 (정상, 보내는 쪽이 없으므로). port-forward 터미널은 9장에서 쓰므로 열어 둔다.
+- 이후 단계도 같다: **데이터가 흘러야 하는 확인을 할 때만 켜고, 끝나면 이 상자로 끈다.**
+
 ---
 
 ## 8. verify Job (16/16)
 
-verify는 **같은 센서 6개**에 값을 보내므로 **simulator를 먼저 끈다.** 섞이면 실패한다.
+verify는 **같은 센서 6개**에 값을 보내므로 **simulator가 꺼져 있어야 한다** (7.2에서 껐다). 섞이면 실패하므로 한 번 더 확인한다.
 
 ```bash
 pkill -f 'python -m sim'; sleep 2; pgrep -f 'python -m sim' || echo "simulator 꺼짐"
@@ -458,13 +471,7 @@ ssh cp 'kubectl get jobs,pods -n iot -l app.kubernetes.io/name=verify'
 - verify는 **MQTT(IoT Core, client ID `iot-sensor-verify`)로 넣고 HTTP(dashboard-api Service)로 확인**한다. step2와 같은 시나리오가 실제 AWS 위에서 통과했다.
 - **TC-07 ~ 11은 실제 SNS 알림을 보낸다** → 메일함에 알림이 여러 통 온다 (정상). 메일 제목 · 시각을 화면 그림으로 남긴다 (이메일 주소는 가린다).
 
-끝나면 **simulator를 다시 켠다** (7장 첫 상자):
-
-```bash
-cd ~/iot-cloud/iot-app/simulator && source ../.venv/bin/activate && set -a && source ~/.iot-step3/sim.env && set +a
-nohup python -m sim --publisher mqtt --no-console > ~/.iot-step3/sim.log 2>&1 &
-deactivate; cd ~/iot-cloud/iot-app
-```
+verify가 끝나도 **simulator는 켜지 않는다** (꺼 둔 채로 9장으로).
 
 ---
 
@@ -537,7 +544,7 @@ DynamoDB OK: iot_thresholds temp crit_high=33
 
 - `create-secrets.sh`가 `~/.iot-step3/keys/`의 원래 값으로 덮는다 (`--force-conflicts`: `kubectl patch`가 바꾼 필드를 다시 가져옴).
 - 다시 `rollout restart` = 멈춰 있던 롤아웃을 새로 시작한다. 실패하던 Pod · 옛 Pod는 모두 정리되고 **새 Pod 하나**만 남는다.
-- **Pod 1개 `Running`, `DynamoDB OK`** 이면 끝. `curl localhost:8080/api/sensors`로 6개를 한 번 더 본다.
+- **Pod 1개 `Running`, `DynamoDB OK`** 이면 끝. `curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/sensors` 가 `200`이면 API도 정상 (simulator가 꺼져 있어 센서는 `offline`, 정상).
 
 ---
 
@@ -546,12 +553,12 @@ DynamoDB OK: iot_thresholds temp crit_high=33
 **끌 때 (순서 중요)**:
 
 ```bash
-pkill -f 'python -m sim'                       # 1. simulator 먼저 (안 끄면 큐에 쌓이고 요금)
+pkill -f 'python -m sim'                       # 1. 혹시 켜 둔 simulator가 있으면 먼저 (안 끄면 큐에 쌓이고 요금)
 # 7.1 port-forward 터미널은 Ctrl+C
 bash infra/step3/ec2/stop-cluster.sh           # 2. 클러스터
 ```
 
-**켤 때**: `start-cluster.sh` → `ssh cp kubectl get pods -n iot` 에서 3개 `Running` 확인 → 7장 첫 상자로 simulator 켜기.
+**켤 때**: `start-cluster.sh` → `ssh cp kubectl get pods -n iot` 에서 3개 `Running` 확인. simulator는 **확인할 일이 있을 때만** 7장 첫 상자로 켜고, 끝나면 7.2로 끈다.
 
 - Deployment · Service · Secret · ConfigMap은 etcd에 있으므로 **노드를 껐다 켜도 그대로** 돌아온다. 다시 `apply`하지 않는다. Pod는 새로 만들어지며 init container를 다시 지난다.
 - 켠 직후 노드가 `Ready`가 되기 전에는 Pod가 `Pending` · `Unknown`일 수 있다. 1 ~ 2분 기다린다.
@@ -614,7 +621,7 @@ bash infra/step3/ec2/stop-cluster.sh           # 2. 클러스터
 | --- | --- | --- |
 | 클러스터 오브젝트 | kube-system · calico만 | + ns `iot`: Deployment 3 · Service 3 · ConfigMap 3 · Secret 3 (+ 끝난 verify Job) |
 | 앱 | 로컬 docker compose (moto) | **클러스터에서 실제 AWS 사용** |
-| simulator | 30초 시험만 | WSL에서 계속 실행 (끄기 전 먼저 정지) |
+| simulator | 30초 시험만 | **확인할 때만 켜고 끝나면 끔** (클러스터를 끄기 전에도 꺼져 있는지 확인) |
 | 이미지 | `iot-*:step2.4` | + `iot-simulator:step3` |
 | 밖에서 접속 | 없음 | port-forward (SSH 터널)만 |
 

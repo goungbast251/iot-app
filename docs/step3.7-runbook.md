@@ -47,7 +47,7 @@
 | 최신 코드 | `cd ~/iot-cloud/iot-app && git pull && ls infra/step3/node deploy/kubectl` | `local-path-storage.yaml` · `pvc-verify-results.yaml` 있음 |
 | 노드 SSH | `for n in worker1 worker2; do ssh $n hostname; done` | `worker1` · `worker2` (3.0 `ssh_config`) |
 | 스토리지 없음 | `ssh cp 'kubectl get storageclass,pv'` | `No resources found` |
-| simulator | `pgrep -f 'python -m sim' >/dev/null && echo 켜짐` | `켜짐` (verify 전에 끈다, 5장) |
+| simulator 꺼짐 | `pgrep -f 'python -m sim' >/dev/null && echo 켜짐 \|\| echo 꺼짐` | **`꺼짐`** (3.6부터 확인할 때만 켠다. 이번 단계는 켤 일이 없다) |
 
 ---
 
@@ -206,7 +206,7 @@ ssh cp 'grep -n "claimName\|/results" k8s/raw/jobs/verify.yaml | head -3'
 
 **이렇게 보이면 성공**: `claimName: verify-results` · `mountPath: /results` 줄이 보인다.
 
-simulator를 끄고 Job을 만든다 (3.6 8장과 같은 이유):
+simulator가 꺼져 있는지 한 번 더 확인하고 Job을 만든다 (3.6 8장과 같은 이유):
 
 ```bash
 pkill -f 'python -m sim'; sleep 2; pgrep -f 'python -m sim' || echo "simulator 꺼짐"
@@ -263,7 +263,7 @@ total 8
 - 첫 줄 **`uid 10001`** · 끝 **`ls`에 파일 1개** = 루트가 아닌 사용자로 PVC에 썼다 (`touch` 실패면 여기까지 오지 않고 종료 코드 3).
 - 파일 주인 **`10001 10001`** = 컨테이너 사용자 그대로. 크기는 화면 출력 전체(수 KB).
 
-> 2회째는 7장에서 한다. simulator는 **켜지 않고** 6장으로 넘어간다 (6장은 1분이면 끝).
+> 2회째는 7장에서 한다. simulator는 꺼 둔 채로 6장으로 넘어간다 (6장은 1분이면 끝).
 
 ---
 
@@ -315,7 +315,7 @@ total 8
 
 ## 7. verify Job 2회째: 같은 노드 · 파일 2개
 
-1회째가 끝났는지 확인하고(`Completed`) 바로 2회째를 만든다. simulator는 아직 꺼져 있어야 한다.
+1회째가 끝났는지 확인하고(`Completed`) 바로 2회째를 만든다. simulator는 계속 꺼져 있어야 한다.
 
 ```bash
 ssh cp 'kubectl get pods -n iot -l app.kubernetes.io/name=verify -o wide'
@@ -358,19 +358,13 @@ total 16
 
 **결과 파일 2개** = 이번 단계의 완료 기준. 1회째 Pod는 이미 끝나서 지워져도(또는 Job이 하루 뒤 지워져도) 파일은 PVC에 남아 있다.
 
-끝나면 **simulator를 다시 켠다** (3.6 7장 첫 상자):
-
-```bash
-cd ~/iot-cloud/iot-app/simulator && source ../.venv/bin/activate && set -a && source ~/.iot-step3/sim.env && set +a
-nohup python -m sim --publisher mqtt --no-console > ~/.iot-step3/sim.log 2>&1 &
-deactivate; cd ~/iot-cloud/iot-app
-```
+끝나도 **simulator는 켜지 않는다** (3.6부터 확인할 때만 켠다).
 
 ---
 
 ## 8. 확인 실습: 그 노드를 cordon → Pending
 
-**PV가 있는 노드에 Pod를 놓을 수 없으면 어떻게 되는지** 본다. 그 노드를 cordon(새 Pod 배치 금지)하고 Job을 만든다. Pod는 **실행되지 않고** `Pending`에 머무르므로 simulator를 꺼 둘 필요가 없다. **반드시 Job을 지운 뒤** uncordon 한다 (먼저 풀면 simulator와 섞여 verify가 돈다).
+**PV가 있는 노드에 Pod를 놓을 수 없으면 어떻게 되는지** 본다. 그 노드를 cordon(새 Pod 배치 금지)하고 Job을 만든다. Pod는 **실행되지 않고** `Pending`에 머무른다. **반드시 Job을 지운 뒤** uncordon 한다 (먼저 풀면 verify가 그대로 돌아 결과 파일 · 알림 메일이 하나 더 생긴다).
 
 ```bash
 NODE=$(ssh cp "kubectl get pv -o jsonpath='{.items[?(@.spec.claimRef.name==\"verify-results\")].spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}'")
@@ -444,7 +438,7 @@ mkdir -p ~/iot-verify-results && scp "$NODE:$DIR/verify-*.log" ~/iot-verify-resu
 
 ## 10. 끄고 켤 때 · 다음 단계로 넘기는 것
 
-- **끄고 켜도 결과는 남는다.** 폴더는 노드의 EBS 루트 디스크에 있고, EC2 정지 · 시작은 디스크를 지우지 않는다. 순서는 3.6과 같다 (simulator 먼저 끄기 → `stop-cluster.sh`).
+- **끄고 켜도 결과는 남는다.** 폴더는 노드의 EBS 루트 디스크에 있고, EC2 정지 · 시작은 디스크를 지우지 않는다. 순서는 3.6과 같다 (simulator가 꺼져 있는지 확인 → `stop-cluster.sh`).
 - **지워지는 경우**: PVC 삭제(`reclaimPolicy: Delete`), 그 노드 EC2 삭제(3.14). PVC는 chart 밖이라 3.12 · 3.13에서 앱을 지우고 다시 깔아도 남는다.
 - 지금 Job은 실행마다 파일을 하나씩 더한다. 오래된 파일을 지우는 것은 넣지 않았다 (한 개에 수 KB).
 
@@ -469,7 +463,7 @@ mkdir -p ~/iot-verify-results && scp "$NODE:$DIR/verify-*.log" ~/iot-verify-resu
 | `Permission denied`인데 폴더는 `777` | SELinux enforcing | `ssh $NODE getenforce` → `Permissive`여야 함 (3.1). 바뀌었으면 3.1 다시 |
 | 2회째 Pod가 1회째와 다른 노드 | PVC를 지웠다 다시 만듦 (새 PV) | `kubectl get pv` AGE 확인. 이전 결과는 지워졌다 |
 | 8장 Pending 메시지에 `volume node affinity conflict`가 없음 | 다른 worker도 cordon · NotReady | `kubectl get nodes` |
-| 8장 뒤 verify가 돌기 시작함 | Job을 지우기 전에 uncordon | `kubectl delete job -n iot <이름>`, simulator가 켜져 있었다면 그 결과 파일은 무시 |
+| 8장 뒤 verify가 돌기 시작함 | Job을 지우기 전에 uncordon | `kubectl delete job -n iot <이름>` (이미 생긴 결과 파일은 3회째로 남는다) |
 | `ssh worker2`가 안 됨 | `ssh_config`에 이름 없음 · 노드 IP 바뀜 | `start-cluster.sh`가 다시 쓴 `ssh_config` 확인 (3.0) |
 
 ---

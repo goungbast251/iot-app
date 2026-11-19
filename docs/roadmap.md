@@ -134,7 +134,7 @@ EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실�
 | readiness | dashboard-api는 `/healthz` 그대로 (`/readyz`는 만들지 않음, 11/18 결정) |
 | DynamoDB 연결 확인 | **시작 전 확인 + 관찰** (11/18 결정). ① dashboard-api · sensor-worker 모두 init container: 앱과 같은 이미지 · 같은 Secret으로 `iot_thresholds`에 GetItem 한 번 → 실패하면 `Init:Error`로 멈추고 앱은 뜨지 않음 (키 · 권한 · 리전 실수를 배포 때 잡음, 계획한 IAM 권한 안). ② 운영 중에는 관찰: dashboard-api `/api/*` 500, sensor-worker `sensor_worker_failures_total` 증가 · 재전달 → DLQ. readiness에 DynamoDB를 넣지 않는 이유: Pod 2개가 같은 DynamoDB를 쓰므로 빼도 받을 Pod가 없고 `/api` 전체가 503이 될 뿐 |
 | web `/api` 프록시 | nginx.conf가 Docker DNS(`resolver 127.0.0.11`)와 짧은 이름 `dashboard-api`를 쓴다 → **init container**가 Pod의 `/etc/resolv.conf` nameserver와 `dashboard-api.iot.svc.cluster.local`로 conf를 만들어 emptyDir로 넘김. web 코드 · 이미지는 그대로 |
-| simulator | **WSL에서 24시간** (클러스터에 올리지 않음). verify를 돌릴 때만 끈다 |
+| simulator | WSL에서 실행 (클러스터에 올리지 않음). **확인할 때만 켜고 끝나면 끈다** (11/19 결정: 24시간 실행 안 함, 요청 요금 · 큐 쌓임 방지). verify 중에는 반드시 꺼져 있어야 한다 |
 | verify | **필요할 때 직접 실행하는 Job** (CronJob은 쓰지 않음, 11/18 결정). 결과는 PVC에 저장 |
 | 새 이미지 | `goungbast251/iot-simulator:step3` (verify Job용). Docker Hub의 `:step2`는 커밋 `87293bb`(step2.1 이전) 이미지라 root로 실행돼 `runAsNonRoot`를 통과하지 못함. simulator 코드는 그 뒤로 안 바뀌었고 Dockerfile만 비루트(UID 10001). Docker Hub push는 사용자가 노트북에서 |
 | chart 밖에 두는 것 | **PVC `verify-results`와 Secret 3개(`aws-sensor-worker`, `aws-dashboard-api`, `iot-device-cert`)는 Helm chart · Kustomize에 넣지 않고 `kubectl`로 직접 관리** (11/18 결정). 원시 → Helm → Kustomize로 바꿀 때 지워지지 않게 (3.7 결과 보존, 키는 Git 밖). chart는 이름으로만 참조 |
@@ -147,12 +147,12 @@ EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실�
 
 ### CronJob을 쓰지 않는 이유 (11/18)
 
-verify(TC-01 ~ 16)는 simulator와 **같은 센서 6개**에 정해 둔 값을 보낸다. 24시간 도는 simulator와 같이 돌면:
+verify(TC-01 ~ 16)는 simulator와 **같은 센서 6개**에 정해 둔 값을 보낸다. simulator와 같이 돌면:
 
 1. simulator 값이 섞여 TC가 실패한다
 2. seq 시작값이 "프로그램 시작 시각(ms)"이라 나중에 시작한 verify의 seq가 훨씬 크다 → verify가 끝난 뒤 simulator 메시지가 전부 "늦은 메시지(stale)"로 버려지고, 1분 뒤 센서 6개가 모두 offline이 된다 (simulator를 다시 켤 때까지)
 
-그래서 verify는 사람이 순서를 지켜 직접 돌린다: **WSL simulator 끄기 → verify Job → 16/16 확인 → simulator 다시 켜기.**
+그래서 verify는 사람이 순서를 지켜 직접 돌린다: **WSL simulator가 꺼져 있는지 확인 → verify Job → 16/16 확인.** (simulator는 11/19부터 확인할 때만 켜므로 verify 뒤에 다시 켜지 않는다)
 
 ### 매니페스트에서 맞출 값 (코드 기본값과 다른 것)
 
@@ -193,7 +193,7 @@ docs/step3-runbook.md, docs/step3-report.md
 
 | 단계 | 내용 | 완료 기준 |
 |---|---|---|
-| 3.0 클라우드 VM ([안내서](step3.0-runbook.md), `infra/step3/ec2/`) | 강의 01-04 스크립트에서 ORG · PROJECT만 변경. VPC 192.168.0.0/16, 서브넷 192.168.56.0/24, IGW, 라우팅 테이블. 보안 그룹: 같은 그룹 전체 허용(**프로토콜 `-1` = 모든 트래픽**. Calico IPIP는 IP 프로토콜 4라 "모든 TCP"로는 노드 간 Pod 통신이 안 됨) + 내 IP에서 22 · 30000-32767. **인스턴스 프로필(IAM 역할) 없음, IMDSv2 필수 · 홉 제한 1** (`--metadata-options HttpTokens=required,HttpPutResponseHopLimit=1`: Pod가 노드 자격 증명을 가져가지 못하게). Rocky 9, t3.medium, 30GB gp3, 사설 IP 고정. stop(**WSL simulator 먼저 끄기** → worker → cp), start(cp 먼저, 보안 그룹 IP 갱신 → 노드 Ready 후 simulator 켜기), delete(역순). 끈 동안 simulator가 돌면 SQS에 메시지가 쌓여(보관 4일) 켤 때 한꺼번에 처리되고 비용도 나감. t3는 기본 unlimited 크레딧이라 부하 시험은 짧게 | 3대 접속, 사설 IP 통신 |
+| 3.0 클라우드 VM ([안내서](step3.0-runbook.md), `infra/step3/ec2/`) | 강의 01-04 스크립트에서 ORG · PROJECT만 변경. VPC 192.168.0.0/16, 서브넷 192.168.56.0/24, IGW, 라우팅 테이블. 보안 그룹: 같은 그룹 전체 허용(**프로토콜 `-1` = 모든 트래픽**. Calico IPIP는 IP 프로토콜 4라 "모든 TCP"로는 노드 간 Pod 통신이 안 됨) + 내 IP에서 22 · 30000-32767. **인스턴스 프로필(IAM 역할) 없음, IMDSv2 필수 · 홉 제한 1** (`--metadata-options HttpTokens=required,HttpPutResponseHopLimit=1`: Pod가 노드 자격 증명을 가져가지 못하게). Rocky 9, t3.medium, 30GB gp3, 사설 IP 고정. stop(**WSL simulator 먼저 끄기** → worker → cp), start(cp 먼저, 보안 그룹 IP 갱신 → 노드 Ready. simulator는 확인할 때만), delete(역순). 끈 동안 simulator가 돌면 SQS에 메시지가 쌓여(보관 4일) 켤 때 한꺼번에 처리되고 비용도 나감. t3는 기본 unlimited 크레딧이라 부하 시험은 짧게 | 3대 접속, 사설 IP 통신 |
 | 3.1 노드 준비 ([안내서](step3.1-runbook.md), `infra/step3/node/prepare-node.sh`) | 패키지 갱신 · 재부팅, hosts, chronyd, SELinux permissive, ip_forward, containerd SystemdCgroup, v1.36 저장소 exclude 고정(패키지 **1.36.5** 고정, 3.2 kubeadm-config와 같게), crictl, `--node-ip`. worker는 `prepare-node.sh` | `crictl` RuntimeApiVersion v1 |
 | 3.2 Control Plane ([안내서](step3.2-runbook.md), `infra/step3/node/kubeadm-config.yaml`) | kubeadm-config(advertise .10, podSubnet · serviceSubnet, serverTLSBootstrap) → init, join 명령 보관(레포 밖), kubeconfig, static Pod 확인, NotReady 기록, 서빙 CSR 승인 | static Pod 4개 Running |
 | 3.3 worker 조인 ([안내서](step3.3-runbook.md)) | token create(TTL 2h), join 2대, worker 서빙 CSR 요청자 확인 후 승인, label · taint 확인, 조인 후 토큰 삭제, (배우기) 제거 · 재조인, 정지 · 기동 후 복귀 | 노드 3개 등록, 재기동 후 복귀 |
