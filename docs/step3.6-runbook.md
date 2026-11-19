@@ -372,7 +372,20 @@ source ~/.iot-step3/aws.env
 aws sqs get-queue-attributes --queue-url "$INGEST_QUEUE_URL" --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --query Attributes --output text
 ```
 
-**이렇게 보이면 성공**: worker 로그에 처리 줄이 이어지고, 큐는 **`0	0` ~ 한 자리 수** (받는 즉시 지운다).
+**이렇게 보이면 성공**:
+
+```txt
+Defaulted container "sensor-worker" out of: sensor-worker, check-dynamodb (init)
+... INFO botocore.credentials: Found credentials in environment variables.
+... INFO sensor_worker: HTTP :8081 (/healthz, /metrics)
+... INFO sensor_worker: 시작: 큐 https://sqs.ap-northeast-2.amazonaws.com/<계정 ID>/iot-ingest-queue
+... INFO app.thresholds: 임계치 3개 로드: humidity, power, temp
+0	0
+```
+
+- worker는 **메시지마다 로그를 남기지 않는다.** 시작 줄(큐 주소)과 임계치 로드 줄만 보이면 정상이고, 받고 있는지는 **큐 숫자**(`0	0` ~ 한 자리 수, 받는 즉시 지운다)와 7.1의 센서 `online`으로 본다.
+- **`Found credentials in environment variables`** = Secret `aws-sensor-worker`의 키가 `envFrom`으로 들어갔다.
+- `Defaulted container ...` = Pod에 컨테이너가 둘(init 포함)이라 앱 컨테이너를 골랐다는 안내 (정상).
 
 ### 7.1 port-forward로 화면 열기
 
@@ -398,10 +411,10 @@ curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/
 
 ```txt
 total 6 online 6 pipeline_down False
-hum-r01-01 online
-hum-r02-01 online
-pwr-r01-01 online
-pwr-r02-01 online
+humidity-r01-01 online
+humidity-r02-01 online
+power-r01-01 online
+power-r02-01 online
 temp-r01-01 online
 temp-r02-01 online
 200
@@ -504,7 +517,7 @@ dashboard-api-5d7f...-bbbbb      0/1     Init:CrashLoopBackOff   2 (15s ago)   4
 왜 실패했는지:
 
 ```bash
-ssh cp 'kubectl logs -n iot $(kubectl get pod -n iot -l app.kubernetes.io/name=dashboard-api --field-selector=status.phase=Pending -o name) -c check-dynamodb | tail -2'
+ssh cp 'kubectl logs -n iot $(kubectl get pod -n iot -l app.kubernetes.io/name=dashboard-api --field-selector=status.phase=Pending -o name) -c check-dynamodb | grep -i exception'
 ssh cp 'kubectl -n iot rollout status deploy/dashboard-api --timeout=10s'
 curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/sensors
 ```
@@ -518,6 +531,7 @@ error: timed out waiting for the condition
 200
 ```
 
+- init 로그는 긴 traceback이라 `grep -i exception`으로 오류 줄만 본다 (`tail`로 끝 줄을 보면 의미 없는 줄이 나올 수 있다).
 - **`InvalidSignatureException`** = 키 ID는 맞고 비밀 키가 틀렸다 (키 ID까지 틀리면 `UnrecognizedClientException`).
 - 롤아웃은 **끝나지 않고 멈춰 있다**. 그동안 **`200`** = 옛 Pod가 계속 응답한다 (7.1 port-forward가 열려 있어야 한다).
 - init container가 없었다면: 앱이 뜨고 `/healthz`는 통과하는데 **API 호출마다 500** → 옛 Pod가 지워지고 서비스가 깨진다. 이것이 init container를 둔 이유다.
@@ -529,7 +543,9 @@ error: timed out waiting for the condition
 ```bash
 bash deploy/kubectl/create-secrets.sh
 ssh cp 'kubectl -n iot rollout restart deploy/dashboard-api && kubectl -n iot rollout status deploy/dashboard-api --timeout=120s'
-ssh cp 'kubectl get pods -n iot -l app.kubernetes.io/name=dashboard-api; kubectl logs -n iot deploy/dashboard-api -c check-dynamodb'
+sleep 30
+ssh cp 'kubectl get pods -n iot -l app.kubernetes.io/name=dashboard-api'
+ssh cp 'kubectl logs -n iot $(kubectl get pod -n iot -l app.kubernetes.io/name=dashboard-api --sort-by=.metadata.creationTimestamp -o name | tail -1) -c check-dynamodb'
 ```
 
 **이렇게 보이면 성공**:
@@ -544,6 +560,7 @@ DynamoDB OK: iot_thresholds temp crit_high=33
 
 - `create-secrets.sh`가 `~/.iot-step3/keys/`의 원래 값으로 덮는다 (`--force-conflicts`: `kubectl patch`가 바꾼 필드를 다시 가져옴).
 - 다시 `rollout restart` = 멈춰 있던 롤아웃을 새로 시작한다. 실패하던 Pod · 옛 Pod는 모두 정리되고 **새 Pod 하나**만 남는다.
+- `rollout status`가 끝난 직후에는 옛 Pod가 몇 초 `Terminating`으로 남는다. 그래서 30초 기다린 뒤 본다. 이때 `kubectl logs deploy/dashboard-api`로 보면 **옛 Pod를 고를 수 있어**(`Found 2 pods, using pod/...`) **가장 최근 Pod**를 이름으로 골라 init 로그를 본다.
 - **Pod 1개 `Running`, `DynamoDB OK`** 이면 끝. `curl -s -o /dev/null -w '%{http_code}\n' localhost:8080/api/sensors` 가 `200`이면 API도 정상 (simulator가 꺼져 있어 센서는 `offline`, 정상).
 
 ---
