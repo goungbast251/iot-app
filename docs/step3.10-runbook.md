@@ -17,7 +17,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
 - 새 AWS 리소스는 없다. simulator는 **4장 · 9장에서만** 켜고 바로 끈다. 끝나면 **10장 `stop-step.sh`** 로 요금을 멈춘다.
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** `top-sample.sh`는 가짜 `kubectl top` 출력으로 집계 · 제안값을 시험했고, EnvoyProxy 설정은 Envoy Gateway v1.10.0 CRD 스키마로 검사했다. **requests · limits 값은 실측 전 시작값**이다 (4장 결과로 고친다). 실제 클러스터에서 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
+> **3~5장 출력은 11/20 실제 결과다.** 6장부터는 예상 출력이다 (EnvoyProxy 설정은 Envoy Gateway v1.10.0 CRD 스키마로 검사했다). **requests · limits 값은 4장 실측으로 정했다** (6장). 남은 장은 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
 
 ---
 
@@ -49,7 +49,7 @@
 | Gateway | `ssh cp kubectl get gateway -n iot` | `iot-gw` **`PROGRAMMED True`** |
 | 최신 코드 | `git pull && ls infra/step3/check deploy/raw/pdb` | `check-seq.py  probe-loop.sh  top-sample.sh` · `pdb.yaml` |
 | simulator 꺼짐 | `pgrep -f 'python -m sim' >/dev/null && echo 켜짐 \|\| echo 꺼짐` | **`꺼짐`** |
-| CoreDNS 위치 | `ssh cp 'kubectl get pods -n kube-system -l k8s-app=kube-dns -o wide'` | 어느 노드인지 적어 둔다 (worker에 있으면 점검 때 함께 옮겨진다, 11장) |
+| CoreDNS 위치 | `ssh cp 'kubectl get pods -n kube-system -l k8s-app=kube-dns -o wide'` | 어느 노드인지 적어 둔다 (worker에 있으면 점검 때 함께 옮겨진다, 11장). 11/20에는 **2개 모두 worker1** (4장 예약 합계와도 맞는다) |
 
 > **아직 `deploy/raw`를 cp로 복사하지 않는다.** 5장 기준선은 **클러스터에 지금 들어 있는 3.9 매니페스트**(1개씩)로 잰다. 새 매니페스트는 7장에서 복사 · 적용한다.
 
@@ -128,14 +128,15 @@ topologySpreadConstraints:
 | memory request = limit | 실측 최대 × 1.5 (16Mi 단위, 최소 32Mi) | 메모리는 모자라면 죽는다. request = limit이면 예약한 만큼만 쓰므로 노드가 넘치지 않는다. 넘으면 **그 컨테이너만** OOMKilled (노드의 다른 Pod는 안전) |
 | → QoS | **Burstable** | Guaranteed는 CPU limit = request가 필요하다 (위 이유로 두지 않음) |
 
-**6장 전까지 Git에 들어 있는 값은 실측 전 시작값**이다:
+**Git에 들어 있는 값 = 4장 실측으로 정한 값**이다 (정한 과정은 6장):
 
-| 컨테이너 | CPU request | memory request = limit |
-| --- | --- | --- |
-| dashboard-api (+ init `check-dynamodb`) | 50m | 160Mi |
-| sensor-worker (init 50m · 160Mi) | 30m | 160Mi |
-| web (init `render-nginx-conf` 10m · 16Mi) | 10m | 32Mi |
-| envoy (Envoy Gateway 기본값 100m · 512Mi) | 50m | 256Mi |
+| 컨테이너 | 실측 최대 CPU / 메모리 | CPU request | memory request = limit |
+| --- | --- | --- | --- |
+| dashboard-api (+ init `check-dynamodb`) | 28m / 65Mi | 50m | 112Mi |
+| sensor-worker (+ init `check-dynamodb`) | 9m / 48Mi | 20m | 80Mi |
+| web | 1m / 3Mi | 10m | 32Mi |
+| web init `render-nginx-conf` | top에 안 잡힘 | 10m | 16Mi |
+| envoy (Envoy Gateway 기본값 100m · 512Mi) | 7m / 19Mi | 20m | 128Mi |
 
 ### 2.4 테스트 (세 번 모두 같은 방법)
 
@@ -192,7 +193,7 @@ rebalance() {
 }
 ```
 
-아무 출력이 없고 `GW` 주소만 나오면 성공 (함수만 만들었다).
+아무 출력이 없고 `GW` 주소만 나오면 성공 (함수만 만들었다). 내 화면은 `http://43.203.233.250:30080`.
 
 - `maint`의 `probe-loop.sh`는 900초를 잡아 두고, 점검이 끝나면 `kill -INT`로 멈춰 그때까지의 결과를 낸다.
 - drain 옵션: `--ignore-daemonsets` (calico-node · kube-proxy는 노드마다 있어야 하므로 남김), `--delete-emptydir-data` (api · web · worker는 `/tmp` · nginx 설정용 emptyDir을 쓴다. 다시 만들어지는 임시 공간이라 지워도 된다).
@@ -221,22 +222,33 @@ ssh cp 'kubectl top nodes; kubectl top pods -n iot --containers'
 serviceaccount/metrics-server created
 ...
 apiservice.apiregistration.k8s.io/v1beta1.metrics.k8s.io created
+Waiting for deployment "metrics-server" rollout to finish: 0 of 1 updated replicas are available...
 deployment "metrics-server" successfully rolled out
-NAME                     SERVICE                      AVAILABLE   AGE
-v1beta1.metrics.k8s.io   kube-system/metrics-server   True        40s
+NAME                     SERVICE                      AVAILABLE                      AGE
+v1beta1.metrics.k8s.io   kube-system/metrics-server   False (FailedDiscoveryCheck)   25s
 NAME      CPU(cores)   CPU(%)   MEMORY(bytes)   MEMORY(%)
-cp        180m         9%       1350Mi          38%
-worker1   60m          3%       900Mi           25%
-worker2   70m          3%       950Mi           26%
+cp        174m         8%       2083Mi          59%
+worker1   101m         5%       1190Mi          34%
+worker2   84m          4%       1131Mi          32%
 POD                              NAME            CPU(cores)   MEMORY(bytes)
-dashboard-api-xxxxxxxxx-xxxxx    dashboard-api   3m           70Mi
-sensor-worker-xxxxxxxxxx-xxxxx   sensor-worker   2m           65Mi
-web-xxxxxxxxxx-xxxxx             web             1m           5Mi
+dashboard-api-c4999c8bb-kht9b    dashboard-api   10m          65Mi
+sensor-worker-77b45f5f84-bwv6h   sensor-worker   1m           48Mi
+web-7bd9d8b694-pgpnk             web             1m           2Mi
 ```
+
+바로 뒤 `AVAILABLE`이 `False (FailedDiscoveryCheck)`여도 괜찮다. 1분쯤 뒤 다시 본다:
+
+```bash
+ssh cp 'kubectl get apiservice v1beta1.metrics.k8s.io'
+```
+
+**이렇게 보이면 성공**: **`True`** (`AGE` 96s).
 
 | 보이는 것 | 뜻 |
 | --- | --- |
 | APIService **`AVAILABLE True`** | apiserver가 `metrics.k8s.io` 요청을 metrics-server로 넘긴다 (3.2의 front-proxy 인증서를 이때 쓴다) |
+| 처음 `False (FailedDiscoveryCheck)` → 1분 뒤 `True` | rollout은 끝났어도 metrics-server가 첫 수집을 마치기 전에 apiserver가 확인했다. 30초 뒤 `top`이 이미 나왔으니 붙은 것이다 |
+| cp 메모리 59% (2083Mi) | etcd · apiserver 등 컨트롤 플레인. 앱은 cp에 올리지 않는다 (taint) |
 | `kubectl top nodes` 3줄 | metrics-server가 세 노드의 kubelet(10250)에 붙었다. 노드 내부 IP(`192.168.56.x`)로 붙어 인증서 확인이 통과했다 |
 | 숫자는 15초 평균 | 순간값이 아니다. 시작할 때 잠깐 치솟는 CPU는 잘 안 보인다 |
 
@@ -257,23 +269,36 @@ wait $P; sed -n '/== probe-loop 결과/,$p' /tmp/probe-top.log
 pkill -f 'python -m sim'; sleep 2; pgrep -f 'python -m sim' || echo "simulator 꺼짐"
 ```
 
-**이렇게 보이면 성공** (숫자는 예시):
+**이렇게 보이면 성공**:
 
 ```txt
-top-sample: 15초마다 12번 (약 180초) → /home/python/.iot-step3/top-20261120-170102.txt
+top-sample: 15초마다 12번 (약 180초) → /home/python/.iot-step3/top-20261120-183618.txt
   12/12
-ns                     앱                컨테이너               n    CPU 평균     최대      메모리 평균      최대  │ 제안 cpu req  mem req=limit
-envoy-gateway-system   envoy-gateway    envoy-gateway     12       2m     4m        45Mi    46Mi  │     10m         80Mi
-envoy-gateway-system   envoy-iot-gw     envoy             12       4m     6m        38Mi    40Mi  │     10m         64Mi
-envoy-gateway-system   envoy-iot-gw     shutdown-manager  12       1m     1m         9Mi     9Mi  │     10m         32Mi
-iot                    dashboard-api    dashboard-api     12       6m     9m        72Mi    74Mi  │     20m        112Mi
-iot                    sensor-worker    sensor-worker     12       3m     5m        66Mi    67Mi  │     10m        112Mi
-iot                    web              web               12       1m     1m         6Mi     6Mi  │     10m         32Mi
+ns                     앱               컨테이너           n    CPU 평균   최대   메모리 평균   최대  │ 제안 cpu req  mem req=limit
+envoy-gateway-system   envoy-gateway    envoy-gateway     12      1m     2m      46Mi    46Mi  │     10m          80Mi
+envoy-gateway-system   envoy-iot-gw     envoy             12      6m     7m      19Mi    19Mi  │     20m          32Mi
+envoy-gateway-system   envoy-iot-gw     shutdown-manager  12      1m     1m      23Mi    23Mi  │     10m          48Mi
+iot                    dashboard-api    dashboard-api     12     22m    28m      65Mi    65Mi  │     50m         112Mi
+iot                    sensor-worker    sensor-worker     12      8m     9m      48Mi    48Mi  │     20m          80Mi
+iot                    web              web               12      1m     1m       2Mi     3Mi  │     10m          32Mi
 (n = 모은 횟수, 같은 앱의 Pod 여러 개는 합쳐서 셈. 제안값은 최대 × 1.5)
-...
-합계          요청 8xx · 실패 0
+== probe-loop 결과 (top-load) ==
+주소      http://43.203.233.250:30080
+시간      18:36:18 ~ 18:39:38
+/api/sensors  요청 667 · 실패 0
+/             요청 667 · 실패 0
+합계          요청 1334 · 실패 0
 simulator 꺼짐
 ```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| dashboard-api CPU 평균 22m · 최대 28m | 앱 중 가장 바쁘다 (요청마다 DynamoDB를 읽는다). 메모리는 3분 내내 65Mi |
+| sensor-worker 9m · 48Mi | SQS long poll + 묶음 저장. 부하가 있어도 작다 |
+| web 1m · 3Mi | nginx가 정적 파일을 주고 `/api`를 넘길 뿐 → 최소값 |
+| envoy 7m · 19Mi | 요청 1334건(초당 약 6.7건)을 넘기는 데 이만큼. 기본 예약 512Mi의 약 4% |
+| shutdown-manager 23Mi | envoy보다 메모리를 더 쓴다. Envoy Gateway 기본 request(32Mi) 안이라 그대로 둔다 |
+| 실패 0 | 재는 동안 서비스는 정상이었다 |
 
 - `n`이 12가 아니면 그 사이 Pod가 바뀌었거나 top이 잠깐 실패한 것이다 (그래도 쓸 수 있다).
 - `envoy-gateway`(컨트롤러)는 3.8의 Helm 설치 그대로 둔다 (데이터 경로가 아니라 이번 점검 대상이 아니다).
@@ -290,23 +315,29 @@ ssh cp 'kubectl get pods -n iot --field-selector=status.phase=Running -o custom-
 
 ```txt
 POD                              QOS          NODE
-dashboard-api-xxxxxxxxx-xxxxx    BestEffort   worker2
-sensor-worker-xxxxxxxxxx-xxxxx   BestEffort   worker2
-web-xxxxxxxxxx-xxxxx             BestEffort   worker1
-POD                              QOS          NODE
-envoy-gateway-xxxxxxxxx-xxxxx    Burstable    worker2
-envoy-iot-gw-xxxxxxxxx-xxxxx     Burstable    worker1
+dashboard-api-c4999c8bb-kht9b    BestEffort   worker2
+sensor-worker-77b45f5f84-bwv6h   BestEffort   worker2
+web-7bd9d8b694-pgpnk             BestEffort   worker2
+POD                              QOS         NODE
+envoy-gateway-fcd656f6-gp47q     Burstable   worker2
+envoy-iot-gw-7867d9544-7swj7     Burstable   worker1
 == worker1
-  cpu                350m (18%)   0 (0%)
-  memory             640Mi (17%)  ...
-...
+  --------           --------     ------
+  cpu                560m (28%)   0 (0%)
+  memory             684Mi (19%)  340Mi (9%)
+== worker2
+  --------           --------     ------
+  cpu                450m (22%)   0 (0%)
+  memory             456Mi (13%)  1Gi (29%)
 ```
 
 | 보이는 것 | 뜻 |
 | --- | --- |
-| 앱 3개 **`BestEffort`** | requests · limits가 하나도 없다. 노드 메모리가 모자라면 **가장 먼저** 쫓겨나고, 스케줄러는 이 Pod가 쓰는 자원을 0으로 본다 |
-| Envoy `Burstable` | Envoy Gateway가 기본값 request(cpu 100m · memory 512Mi)를 넣었다. 실측(약 40Mi)의 10배 넘게 예약 중 |
-| `Allocated resources` | 노드에 **예약된** 자원 (실제 사용량이 아님). 7장 뒤에 다시 본다 |
+| 앱 3개 **`BestEffort`**, **모두 worker2** | requests · limits가 하나도 없다. 노드 메모리가 모자라면 **가장 먼저** 쫓겨나고, 스케줄러는 이 Pod가 쓰는 자원을 0으로 본다. 게다가 한 노드에 몰려 있어 worker2를 비우면 앱이 한꺼번에 내려간다 |
+| Envoy `Burstable` (worker1) | Envoy Gateway가 기본값 request(cpu 100m · memory 512Mi)를 넣었다. 실측 19Mi의 **약 27배**를 예약 중 |
+| `Allocated resources` (왼쪽 requests 합, 오른쪽 limits 합) | 노드에 **예약된** 자원 (실제 사용량이 아님). 7장 뒤에 다시 본다 |
+| worker1 cpu 560m · memory 684Mi, limits 340Mi | 합이 정확히 맞는 조합: calico-node 250m + **CoreDNS 2개**(100m · 70Mi, limit 170Mi씩) + envoy 100m · 512Mi + shutdown-manager 10m · 32Mi → **CoreDNS가 둘 다 worker1**에 있다 |
+| worker2 cpu 450m · memory 456Mi, limits 1Gi | calico-node 250m + envoy-gateway 컨트롤러 100m · 256Mi (limit 1Gi) + metrics-server 100m · 200Mi |
 
 ---
 
@@ -319,57 +350,73 @@ where
 maint maint-base
 ```
 
-**이렇게 보이면 성공** (실패 수 · 시각은 매번 다르다):
+**이렇게 보이면 성공** (위쪽 drain · `where` 출력은 생략, 끝부분만):
 
 ```txt
-dashboard-api-xxxxxxxxx-xxxxx   worker2   true
-envoy-iot-gw-xxxxxxxxx-xxxxx    worker1   true
-sensor-worker-xxxxxxxxxx-xxxxx  worker2   true
-web-xxxxxxxxxx-xxxxx            worker1   true
-== drain worker1  17:10:05
-node/worker1 cordoned
-evicting pod envoy-gateway-system/envoy-iot-gw-xxxxxxxxx-xxxxx
-evicting pod iot/web-xxxxxxxxxx-xxxxx
-pod/web-xxxxxxxxxx-xxxxx evicted
-pod/envoy-iot-gw-xxxxxxxxx-xxxxx evicted
-node/worker1 drained
-real	0m14.2s
-...
-== drain worker2  17:11:20
-...
-17:10:06.4xx  실패  /  503
-...
-17:11:21.xxx  실패  /api/sensors  503
-...
+== uncordon worker2  18:43:41
+node/worker2 uncordoned
+[1]+  Exit 1                  bash infra/step3/check/probe-loop.sh -d 900 -l "$1" -u "$GW" > "/tmp/probe-$1.log" 2>&1
+18:42:09.456  실패  /api/sensors  000
+18:42:11.432  실패  /  000
+18:42:14.958  실패  /api/sensors  000
+18:42:16.931  실패  /  000
+18:42:19.112  실패  /api/sensors  000
+18:42:21.090  실패  /  000
+18:42:23.272  실패  /api/sensors  000
+18:43:00.981  실패  /  503
+18:43:01.218  실패  /api/sensors  503
+18:43:03.191  실패  /  000
+18:43:05.371  실패  /api/sensors  000
+18:43:07.345  실패  /  000
+18:43:09.527  실패  /api/sensors  000
 == probe-loop 결과 (maint-base) ==
-/api/sensors  요청 3xx · 실패 1x
-/             요청 3xx · 실패 x
-합계          요청 7xx · 실패 xx
+주소      http://43.203.233.250:30080
+시간      18:41:56 ~ 18:44:03
+/api/sensors  요청 332 · 실패 7
+/             요청 332 · 실패 6
+합계          요청 664 · 실패 13
+실패 구간   18:42:09.456 ~ 18:43:09.527
+실패 코드  000 ×11  503 ×2
+(000 = 연결 실패 · 2초 안에 응답 없음, 503 = Envoy가 보낼 곳이 없거나 연결이 끊김)
 ```
 
-| 보이는 것 | 뜻 |
-| --- | --- |
-| drain마다 그 노드의 앱 · Envoy가 쫓겨남 | 1개뿐이라 **새 Pod가 Ready가 될 때까지 받을 곳이 없다**. 3.9의 롤링(새것 먼저)과 달리 eviction은 **옛것을 먼저 지운다** |
-| `/api` 실패가 몇 초 몰림 | dashboard-api 새 Pod가 init(`check-dynamodb`) + 시작 약 3초를 지나 Ready가 되기까지 |
-| `000` (연결 실패)가 있다면 | Envoy가 쫓겨나 NodePort 뒤에 받을 Envoy가 없던 순간 |
-| 점검이 끝나면 모두 worker1 | worker2를 비울 때 옮겨 갈 곳이 worker1뿐이었다. uncordon해도 돌아오지 않는다 |
+`[1]+ Exit 1`은 `probe-loop.sh`가 실패가 있어 1로 끝났다는 뜻이다 (오류 아님).
 
-> 이 실패 수가 이번 단계의 **기준선**이다. 시각을 보면 어느 drain에서 어느 경로가 실패했는지 알 수 있다.
+시작 위치는 4장 그대로: **앱 3개 worker2**, **Envoy worker1**, CoreDNS 2개 worker1.
+
+| 시각 | 무슨 일 | 실패 |
+| --- | --- | --- |
+| 18:42:09 ~ 18:42:23 (worker1 drain) | worker1에는 앱이 없고 **Envoy만** 있었다. Envoy가 쫓겨나 새 Envoy가 worker2에서 Ready가 될 때까지 NodePort 뒤에 받을 곳이 없다 → 두 경로 모두 `000` | 7건, 약 16초 |
+| 18:43:00 ~ 18:43:09 (worker2 drain) | 이제 앱 3개와 옮겨 온 Envoy가 **모두 worker2**. 앱이 먼저 쫓겨나 Envoy가 보낼 곳이 없고(`503` 2건), 이어 Envoy도 쫓겨났다(`000`) | 6건, 약 10초 |
+| 점검 뒤 | 전부 worker1로 옮겨 갔다. uncordon해도 돌아오지 않는다 | |
+
+- **실패 수보다 끊긴 시간**을 본다. `000`은 2초를 기다리다 실패한 것이라 그동안 다음 요청을 보내지 못했다. 13건이지만 끊긴 시간은 합쳐서 약 26초다.
+- 13건 중 11건이 `000` = **입구(Envoy)가 없던 시간**이 앱이 없던 시간보다 길다. Envoy가 1개면 앱을 몇 개로 늘려도 이 시간은 그대로다 → 7장에서 Envoy도 2개로 늘린다.
+- 첫 drain에서는 앱이 하나도 쫓겨나지 않았는데도 서비스가 끊겼다. 앱만이 아니라 **요청이 지나가는 모든 것**(Envoy)이 점검 대상이다.
+- CoreDNS도 worker1에서 옮겨졌지만 DNS 때문으로 보이는 `500`은 없었다 (그 시간은 Envoy가 없어 어차피 `000`).
+
+> **기준선: 요청 664건 중 13건 실패** (`000` ×11, `503` ×2), **두 drain 모두에서 끊김** (약 16초 + 10초). 8 · 9장을 이 숫자와 비교한다.
 
 ---
 
 ## 6. requests · limits 값 정하기
 
-4장의 **제안값**과 2.3의 **Git 시작값**을 비교한다.
+4장 실측의 제안값(최대 × 1.5, 2.3 원칙)으로 정했다. **Git에 이미 들어 있다** (`git pull`만 하면 된다).
 
-| 비교 | 할 일 |
-| --- | --- |
-| 제안 ≤ Git 값 (대부분) | 그대로 7장. 여유가 큰 것은 아래 규칙으로 줄일 수 있다 |
-| 메모리 제안 > Git 값 | **반드시** Git 값을 제안값 이상으로 올린다 (안 그러면 OOMKilled) |
-| Envoy 메모리 | 제안이 64Mi 근처면 Git 256Mi는 넉넉하다. 연결 · 설정이 늘면 커지므로 줄여도 128Mi 아래로는 내리지 않는다 |
+| 컨테이너 | 실측 최대 CPU / 메모리 | 제안 | **정한 값** (CPU req / mem req = limit) | 이유 |
+| --- | --- | --- | --- | --- |
+| dashboard-api | 28m / 65Mi | 50m / 112Mi | **50m / 112Mi** | 제안 그대로. 메모리 여유 약 1.7배 |
+| init `check-dynamodb` (api) | top에 안 잡힘 | - | **50m / 112Mi** | 같은 이미지(Python + boto3)의 본 컨테이너 값 |
+| sensor-worker | 9m / 48Mi | 20m / 80Mi | **20m / 80Mi** | 제안 그대로 |
+| init `check-dynamodb` (worker) | top에 안 잡힘 | - | **20m / 80Mi** | 같은 이미지의 본 컨테이너 값 (본 컨테이너 48Mi에 boto3가 이미 들어 있다) |
+| web | 1m / 3Mi | 10m / 32Mi | **10m / 32Mi** | 최소값 |
+| init `render-nginx-conf` | top에 안 잡힘 | - | **10m / 16Mi** | sh · awk · sed를 한 번 돌릴 뿐 |
+| envoy | 7m / 19Mi | 20m / 32Mi | **20m / 128Mi** | 메모리는 연결 수 · 라우트 설정이 늘면 커진다. 제안 대신 128Mi (기본 512Mi의 1/4) |
+| shutdown-manager | 1m / 23Mi | 10m / 48Mi | 손대지 않음 (Envoy Gateway 기본 10m · 32Mi) | 실측이 기본 request 안이다 |
 
-- 4장에서 보이지 않는 것: **시작할 때의 순간 CPU**(15초 평균에 묻힘), **init container**(몇 초 만에 끝나 top에 안 잡힘). init은 같은 이미지의 본 컨테이너 값을 그대로 쓴다 (`check-dynamodb` = Python + boto3).
-- Git 값을 바꿨다면 `deploy/raw/apps/*.yaml` · `deploy/raw/gateway/gateway.yaml`의 `resources`를 고친 뒤 7장으로 간다. 실측 결과를 보내 주면 runbook과 Git 값을 실측으로 바꾼다 (3.9 5.1처럼).
+- 실측보다 작은 값은 하나도 없다. 처음 넣어 둔 시작값(api 160Mi, worker 30m · 160Mi, envoy 50m · 256Mi)보다는 모두 작거나 같다.
+- replicas 2로 노드마다 한 벌씩 놓여도 노드 하나에 예약되는 메모리는 api 112 + worker 80 + web 32 + envoy 128 + shutdown-manager 32 = **384Mi**다. 지금 Envoy 하나가 예약한 544Mi(512 + 32)보다 작다.
+- 4장에서 보이지 않는 것: **시작할 때의 순간 CPU**(15초 평균에 묻힘)와 **init container**(몇 초 만에 끝나 top에 안 잡힘). CPU는 limit이 없으니 순간적으로 더 써도 잘리지 않는다.
 
 ---
 
@@ -422,7 +469,7 @@ ssh cp 'kubectl get pods -n iot --field-selector=status.phase=Running -o custom-
 ```txt
 dashboard-api-yyyyyyyyy-aaaaa    Burstable
 ...
-envoy-iot-gw-yyyyyyyyy-aaaaa Burstable {"limits":{"memory":"256Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}
+envoy-iot-gw-yyyyyyyyy-aaaaa Burstable {"limits":{"memory":"128Mi"},"requests":{"cpu":"20m","memory":"128Mi"}}
 ...
 == worker1
   cpu                4xxm (2x%)   0 (0%)
@@ -434,7 +481,7 @@ No resources found
 | 보이는 것 | 뜻 |
 | --- | --- |
 | 앱 **`Burstable`** | requests가 생겼고 CPU limit은 없다 (2.3) |
-| Envoy `requests` cpu 50m · memory 256Mi | 기본값(100m · 512Mi)에서 줄었다 |
+| Envoy `requests` cpu 20m · memory 128Mi | 기본값(100m · 512Mi)에서 줄었다 (6장) |
 | `Allocated resources` | 노드마다 예약이 생겼다. **memory limits 합계**가 노드 메모리보다 훨씬 작으면 메모리가 넘칠 일이 없다 |
 | **`No resources found`** (PDB 없음) | 아직 PDB가 없다. 그런데 Envoy PDB는 `gateway.yaml`에 들어 있으므로 Envoy Gateway가 곧 만든다 → 8장에서 잠깐 뺀다 |
 
@@ -674,7 +721,7 @@ bash infra/step3/stop-step.sh
 | 자원 측정 | 없음 | metrics-server v0.9.1 (`kubectl top`) |
 | 앱 개수 | 1개씩 | **2개씩**, 노드마다 1개 (topologySpread) |
 | 앱 QoS | `BestEffort` | **`Burstable`** (CPU request, memory request = limit) |
-| Envoy | 1개, 기본값 100m · 512Mi | **2개**, 노드마다 1개, 50m · 256Mi |
+| Envoy | 1개, 기본값 100m · 512Mi | **2개**, 노드마다 1개, 20m · 128Mi |
 | PDB | 없음 | 앱 3개 + Envoy **minAvailable 1** |
 | 측정 도구 | `probe-loop.sh` · `check-seq.py` | + `top-sample.sh` |
 | AWS | 변화 없음 | 변화 없음 |
@@ -683,10 +730,10 @@ bash infra/step3/stop-step.sh
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 실측 최대 (api · web · worker · envoy) CPU / 메모리 | |
-| 정한 값 (requests · limits) | |
-| `maint-base` 실패 · 어느 drain | |
+| 실행 날짜 | 2026-11-20 |
+| 실측 최대 (api · web · worker · envoy) CPU / 메모리 | 28m / 65Mi · 1m / 3Mi · 9m / 48Mi · 7m / 19Mi |
+| 정한 값 (requests · limits) | api 50m / 112Mi · web 10m / 32Mi · worker 20m / 80Mi · envoy 20m / 128Mi |
+| `maint-base` 실패 · 어느 drain | 664건 중 13건 (`000` ×11, `503` ×2). worker1 drain(Envoy만) 7건 약 16초, worker2 drain(앱 3개 + Envoy) 6건 약 10초 |
 | `rolling-r2` 실패 · 교체 시간 | |
 | `maint-nopdb` 실패 · 어느 drain | |
 | `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | |

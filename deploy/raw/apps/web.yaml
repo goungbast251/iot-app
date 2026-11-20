@@ -78,7 +78,7 @@ spec:
         - name: render-nginx-conf
           image: goungbast251/iot-web:step2.4
           # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
-          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          #   init(sh · awk · sed 한 번)은 top에 안 잡힌다. 최소 단위로 둔다
           resources:
             requests:
               cpu: 10m
@@ -108,7 +108,7 @@ spec:
         - name: web
           image: goungbast251/iot-web:step2.4
           # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
-          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          #   11/20 실측 (부하 3분): CPU 최대 1m · 메모리 최대 3Mi → 최소값 10m · 32Mi
           resources:
             requests:
               cpu: 10m

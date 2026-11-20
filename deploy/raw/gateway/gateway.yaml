@@ -40,13 +40,14 @@ spec:
                   gateway.envoyproxy.io/owning-gateway-name: iot-gw
         container:
           # step3.10: 기본값 requests cpu 100m · memory 512Mi는 이 클러스터에 과하다 (2개면 1GiB).
-          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다. 메모리 request = limit
+          #   11/20 실측 (부하 3분): CPU 최대 7m · 메모리 최대 19Mi → 제안 20m · 32Mi.
+          #   메모리는 연결 수 · 라우트 설정이 늘면 커지므로 제안값 대신 128Mi로 둔다 (기본값 512Mi의 1/4). 메모리 request = limit
           resources:
             requests:
-              cpu: 50m
-              memory: 256Mi
+              cpu: 20m
+              memory: 128Mi
             limits:
-              memory: 256Mi
+              memory: 128Mi
       # step3.10: Envoy PDB. 노드 점검 때 Envoy가 최소 1개는 남는다 (Envoy Gateway가 PDB를 만든다)
       envoyPDB:
         minAvailable: 1

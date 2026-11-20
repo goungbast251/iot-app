@@ -50,13 +50,13 @@ spec:
         - name: check-dynamodb
           image: goungbast251/iot-sensor-worker:step2.4
           # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
-          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          #   11/20 실측: 본 컨테이너와 같은 이미지(Python + boto3). init은 top에 안 잡혀 본 컨테이너 값을 쓴다
           resources:
             requests:
-              cpu: 50m
-              memory: 160Mi
+              cpu: 20m
+              memory: 80Mi
             limits:
-              memory: 160Mi
+              memory: 80Mi
           command:
             - python
             - -c
@@ -80,13 +80,13 @@ spec:
         - name: sensor-worker
           image: goungbast251/iot-sensor-worker:step2.4
           # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
-          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          #   11/20 실측 (부하 3분): CPU 최대 9m · 메모리 최대 48Mi → ×1.5 → 20m · 80Mi
           resources:
             requests:
-              cpu: 30m
-              memory: 160Mi
+              cpu: 20m
+              memory: 80Mi
             limits:
-              memory: 160Mi
+              memory: 80Mi
           ports:
             - name: http
               containerPort: 8081

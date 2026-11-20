@@ -49,13 +49,13 @@ spec:
         - name: check-dynamodb
           image: goungbast251/iot-dashboard-api:step2.4
           # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
-          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          #   11/20 실측: 본 컨테이너와 같은 이미지(Python + boto3). init은 몇 초 만에 끝나 top에 안 잡혀 본 컨테이너 값을 쓴다
           resources:
             requests:
               cpu: 50m
-              memory: 160Mi
+              memory: 112Mi
             limits:
-              memory: 160Mi
+              memory: 112Mi
           command:
             - python
             - -c
@@ -79,13 +79,13 @@ spec:
         - name: dashboard-api
           image: goungbast251/iot-dashboard-api:step2.4
           # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
-          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          #   11/20 실측 (부하 3분): CPU 최대 28m · 메모리 최대 65Mi → ×1.5 → 50m · 112Mi
           resources:
             requests:
               cpu: 50m
-              memory: 160Mi
+              memory: 112Mi
             limits:
-              memory: 160Mi
+              memory: 112Mi
           ports:
             - name: http
               containerPort: 8000
