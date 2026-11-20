@@ -1,0 +1,708 @@
+# step3.9 따라 하기: 무중단 롤링 업데이트 (probe · preStop · 롤아웃 실패와 되돌리기)
+
+3.8에서 Gateway(`<노드 공인 IP>:30080`)로 항상 열린 입구가 생겼다. 이번 단계는 **앱을 바꿔 끼우는 동안(롤링 업데이트) 그 입구로 오는 요청이 하나도 실패하지 않게** 만든다. 먼저 지금 설정에서 몇 건이 실패하는지 **재고(기준선)**, 설정을 고친 뒤 **0건**이 되는지 다시 잰다. sensor-worker는 요청을 받지 않으므로 대신 **교체하는 동안 데이터가 빠지지 않는지** seq로 확인한다.
+
+| 이번에 하는 것 | 결과 |
+| --- | --- |
+| 측정 도구 2개 | `probe-loop.sh` (요청 실패 세기), `check-seq.py` (seq 빠짐 세기) |
+| 기준선 ① 지금 그대로 (readiness 10초 · preStop 없음) | 교체 중 **실패 몇 건** (매번 다름) |
+| 기준선 ② probe 없음 | 실패가 **더 많아짐** |
+| 개선: maxUnavailable 0 · maxSurge 1 · minReadySeconds 5 · readiness 2초 · **preStop sleep 5** | 교체 중 **실패 0건** |
+| sensor-worker 교체 (grace 45초) | **빠진 seq 0**, 큐 · DLQ 0 |
+| 실패한 롤아웃 (없는 이미지 태그) | 120초 뒤 **`ProgressDeadlineExceeded`**, 그동안도 실패 0건 → **`rollout undo`** → Git과 같은지 확인 |
+
+- 회색 상자 안의 명령을 **복사해서 붙여 넣고 Enter**만 누르면 된다. **모두 WSL**에서, **같은 터미널 하나**에서 실행한다 (4장에서 만든 `measure` 함수를 끝까지 쓴다).
+- 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
+- 새 AWS 리소스는 없다. simulator는 **7장에서만** 켜고 바로 끈다. 끝나면 **10장 `stop-step.sh`** 로 요금을 멈춘다.
+
+> **이 문서의 출력은 아직 실제 결과가 아니다.** `probe-loop.sh`는 로컬 서버를 껐다 켜며 실패를 세는지 시험했고, `check-seq.py`는 moto(가짜 DynamoDB)에 빠진 seq · simulator 재시작을 넣어 시험했다. 매니페스트는 필드 이름 · 값을 확인했다 (preStop `sleep` 동작은 Kubernetes 1.32부터 정식, 1.36에서 그대로 쓴다). 실제 클러스터에서 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> 노드 공인 IP · Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다. 기준선의 실패 건수는 **매번 다르다** (타이밍 경쟁이라서). 0이 나와도 이상한 것이 아니다.<br />
+> 화면 그림을 노션에 올릴 때 **노드 공인 IP · 계정 ID는 가린다**.
+
+---
+
+## 목차
+
+- 0\. 시작 전에
+- 1\. 왜 하나 (교체할 때 요청이 실패하는 이유)
+- 2\. 설계: 바꾸는 값 · 파일 · 재는 방법
+- 3\. 측정 도구 준비
+- 4\. 기준선 ① 지금 그대로
+- 5\. 기준선 ② probe 없음
+- 6\. 개선 적용과 다시 재기
+- 7\. sensor-worker 교체: 데이터 누락 확인
+- 8\. 실패한 롤아웃 → rollout undo → Git과 맞추기
+- 9\. 결과를 보는 다른 방법 · 다음 단계로 넘기는 것
+- 10\. 단계를 마칠 때: 요금 멈추기
+- 11\. 문제 해결
+- 12\. 결과 요약
+
+---
+
+## 0. 시작 전에
+
+| 항목 | 확인 (WSL) | 이렇게 나오면 됨 |
+| --- | --- | --- |
+| 클러스터 켜기 | `cd ~/iot-cloud/iot-app && bash infra/step3/ec2/start-cluster.sh` | 노드 표가 나오고 보안 그룹이 지금 내 IP로 바뀜 |
+| 노드 | `ssh cp kubectl get nodes` | 3대 **`Ready`** |
+| 앱 | `ssh cp kubectl get pods -n iot` | 앱 3개 **`Running`** `1/1` (끝난 verify Pod는 있어도 됨) |
+| Gateway | `ssh cp kubectl get gateway -n iot` | `iot-gw` **`PROGRAMMED True`** (3.8) |
+| 최신 코드 | `git pull && ls infra/step3/check` | `check-seq.py  probe-loop.sh` |
+| Python 환경 | `.venv/bin/python -c "import boto3; print('ok')"` | `ok` (3.5와 같은 `.venv`) |
+| simulator 꺼짐 | `pgrep -f 'python -m sim' >/dev/null && echo 켜짐 \|\| echo 꺼짐` | **`꺼짐`** (7장에서 잠깐만 켠다) |
+
+> **아직 `deploy/raw`를 cp로 복사하지 않는다.** 4 · 5장의 기준선은 **클러스터에 지금 들어 있는 3.6 매니페스트**로 잰다. 새 매니페스트는 6장에서 복사 · 적용한다.
+
+---
+
+## 1. 왜 하나 (교체할 때 요청이 실패하는 이유)
+
+이미지를 바꾸거나 `rollout restart`를 하면 Deployment는 **새 Pod를 띄우고 옛 Pod를 지운다**. 요청이 실패하는 곳은 두 군데다.
+
+| 언제 | 무슨 일 | 막는 것 |
+| --- | --- | --- |
+| **새 Pod가 뜰 때** | 아직 포트를 열지 않았는데 Ready로 쳐서 요청이 들어감 → 연결 거부 | **readinessProbe** (통과해야 Endpoint에 들어감) |
+| **옛 Pod가 내려갈 때** | "Endpoint에서 빼라"와 "SIGTERM"이 **동시에** 출발한다. Envoy가 목록을 고쳐 받기 전에 이미 닫힌 Pod로 보냄 → `503` | **preStop sleep** (SIGTERM을 몇 초 늦춤) |
+| 교체 순서 | 옛 Pod를 먼저 내리면 잠깐 0개 | **maxUnavailable 0 · maxSurge 1** (새것이 Ready가 된 뒤 옛것을 내림) |
+
+```mermaid
+sequenceDiagram
+  participant K as kubelet (옛 Pod)
+  participant A as 앱 (옛 Pod)
+  participant E as EndpointSlice
+  participant V as Envoy
+  Note over K,V: 옛 Pod 삭제 시작 (Terminating)
+  par 동시에 출발
+    K->>K: preStop sleep 5초
+  and
+    E->>E: 옛 Pod 주소를 serving=false로
+    E-->>V: 컨트롤러가 새 목록을 내려보냄 (조금 걸림)
+  end
+  Note over V: 이제 새 Pod로만 보냄
+  K->>A: SIGTERM (5초 뒤)
+  A->>A: 받던 요청만 마치고 종료
+```
+
+- preStop이 **없으면** SIGTERM이 바로 가서, Envoy가 아직 옛 Pod로 보내는 동안 앱이 포트를 닫는다 → `503`.
+- preStop **5초**는 그 "목록이 Envoy까지 가는 시간"을 기다려 주는 것이다. 앱 코드는 바꾸지 않는다.
+- sensor-worker는 요청을 받지 않는다 (SQS에서 **가져온다**). 대신 **SIGTERM 뒤 지금 받은 묶음을 끝까지 처리 · 삭제할 시간**(grace)이 필요하다. 시간이 모자라 강제로 죽어도 SQS가 30초 뒤 다시 주므로 **빠지지는 않지만** 늦어지고 같은 메시지를 두 번 처리한다.
+
+---
+
+## 2. 설계: 바꾸는 값 · 파일 · 재는 방법
+
+### 2.1 바꾸는 값 (`deploy/raw/apps/*.yaml`)
+
+| 설정 | 지금 (3.6) | 바꾼 값 | 대상 | 이유 |
+| --- | --- | --- | --- | --- |
+| `strategy.rollingUpdate` | 기본 `25%` · `25%` | **`maxUnavailable: 0` · `maxSurge: 1`** | 3개 모두 | 기본값도 replicas 1에서는 반올림으로 0 · 1이 되지만, 3.10에서 replicas 2로 늘려도 같게 **숫자로 적는다** |
+| `minReadySeconds` | 0 | **5** | 3개 모두 | Ready 직후 바로 죽는 Pod를 "다 됐다"로 치지 않는다 |
+| `progressDeadlineSeconds` | 600 | **120** | 3개 모두 | 막힌 롤아웃을 2분 안에 실패로 표시 (8장) |
+| `revisionHistoryLimit` | 10 | **5** | 3개 모두 | undo로 돌아갈 옛 ReplicaSet 수 |
+| readinessProbe | 10초마다 | **2초마다, 2번 실패면 빠짐, 응답 1초** | api · web | 새 Pod가 최대 2초 안에 요청을 받고, 고장 난 Pod는 4초 안에 빠진다 |
+| `lifecycle.preStop` | 없음 | **`sleep: {seconds: 5}`** | api · web | 1장. kubelet이 기다리므로 이미지에 `sleep` 명령이 없어도 된다 |
+| `terminationGracePeriodSeconds` | 30 (기본) | api · web **30** (적어 둠), sensor-worker **45** | 3개 | preStop 5초 + 마무리. worker는 long poll 최대 20초 + 처리 |
+
+sensor-worker의 readiness(`/healthz` = 90초 안에 SQS를 받아 봤나)는 그대로 둔다. 요청이 오지 않으므로 롤아웃 진행에만 쓰인다.
+
+### 2.2 파일
+
+| 파일 | 내용 |
+| --- | --- |
+| `deploy/raw/apps/{sensor-worker,dashboard-api,web}.yaml` | 2.1의 값 |
+| `infra/step3/check/probe-loop.sh` | WSL → `$GW/api/sensors` · `$GW/`를 번갈아 0.2초마다. 200이 아니면 시각 · 코드 출력, 끝에 경로별 요청 · 실패 수. 한 줄 요약을 `~/.iot-step3/probe-summary.txt`에 쌓는다 |
+| `infra/step3/check/check-seq.py` | 시간대를 주면 `iot_sensor_readings`를 센서별로 읽어 seq가 1씩 이어지는지 확인. 빠진 seq 목록 출력 |
+
+### 2.3 재는 방법
+
+| 무엇을 | 어떻게 | 성공 기준 |
+| --- | --- | --- |
+| api · web 교체 | `probe-loop.sh`를 90초 돌리는 동안 `rollout restart` (4 · 5 · 6장, 같은 `measure` 함수) | **실패 0건** |
+| sensor-worker 교체 | simulator를 켜 둔 채 `rollout restart` → 끈 뒤 그 시간대를 `check-seq.py` | **빠진 seq 0**, 큐 · DLQ 0 |
+| 롤아웃 실패 | 없는 태그로 `set image`하는 동안 `probe-loop.sh` | `ProgressDeadlineExceeded` + **실패 0건** |
+
+> `probe-loop.sh`는 초당 약 4~5번 `/api/sensors`를 부르고 그때마다 dashboard-api가 DynamoDB를 읽는다. 90초에 약 400번, 요금은 1원도 안 된다 (온디맨드 읽기).
+
+---
+
+## 3. 측정 도구 준비
+
+Gateway 주소를 만들고, **아무것도 바꾸지 않을 때** 실패가 0인지 먼저 본다 (도구 · 네트워크 자체가 실패를 만들지 않는지).
+
+```bash
+cd ~/iot-cloud/iot-app
+GW="http://$(ssh -G worker1 | awk '/^hostname /{print $2}'):30080"; echo "$GW"
+bash infra/step3/check/probe-loop.sh -d 20 -l idle
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+http://13.x.x.x:30080
+probe-loop 시작 11:02:10  http://13.x.x.x:30080  (20초, 0.2초 간격, 이름 idle)
+11:02:20  진행 10초  요청 88 · 실패 0
+
+== probe-loop 결과 (idle) ==
+주소      http://13.x.x.x:30080
+시간      11:02:10 ~ 11:02:30
+/api/sensors  요청 88 · 실패 0
+/             요청 88 · 실패 0
+합계          요청 176 · 실패 0
+```
+
+- **실패 0** 이어야 다음 측정의 실패를 "교체 탓"이라고 말할 수 있다. 여기서 실패가 나면 11장.
+- `시작 실패: ... → 000` 이 나오면 Gateway에 처음부터 못 붙은 것이다 (보안 그룹 · `start-cluster.sh`).
+
+지금 Deployment 설정을 기록한다:
+
+```bash
+ssh cp 'kubectl get deploy -n iot -o custom-columns=NAME:.metadata.name,SURGE:.spec.strategy.rollingUpdate.maxSurge,UNAVAIL:.spec.strategy.rollingUpdate.maxUnavailable,MINREADY:.spec.minReadySeconds,DEADLINE:.spec.progressDeadlineSeconds,GRACE:.spec.template.spec.terminationGracePeriodSeconds,PRESTOP:.spec.template.spec.containers[0].lifecycle.preStop'
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+NAME            SURGE   UNAVAIL   MINREADY   DEADLINE   GRACE   PRESTOP
+dashboard-api   25%     25%       <none>     600        30      <none>
+sensor-worker   25%     25%       <none>     600        30      <none>
+web             25%     25%       <none>     600        30      <none>
+```
+
+- **`25%` · `25%`** = 기본값. replicas 1이면 maxSurge는 올림(1), maxUnavailable은 내림(0)이라 **이미 "새것 먼저 띄우기"** 다. 그래서 기준선의 실패는 주로 **옛 Pod가 내려갈 때**(1장 둘째 줄) 생긴다.
+- **`PRESTOP <none>`** = 1장의 문제가 그대로 있다.
+
+측정 함수를 만든다 (이 터미널에서 4 · 5 · 6장에 그대로 쓴다):
+
+```bash
+measure() {  # $1 = 이름표. probe-loop 90초를 돌리며 api · web를 교체하고 결과를 보여 준다
+  bash infra/step3/check/probe-loop.sh -d 90 -l "$1" -u "$GW" > "/tmp/probe-$1.log" 2>&1 &
+  local p=$!
+  sleep 5
+  ssh cp 'time (kubectl rollout restart -n iot deploy/dashboard-api deploy/web \
+    && kubectl rollout status -n iot deploy/dashboard-api --timeout=3m \
+    && kubectl rollout status -n iot deploy/web --timeout=3m)'
+  echo "probe-loop 끝날 때까지 기다림..."; wait "$p"
+  grep '실패  ' "/tmp/probe-$1.log" | head -n 20
+  sed -n '/== probe-loop 결과/,$p' "/tmp/probe-$1.log"
+}
+```
+
+아무 출력이 없으면 성공 (함수만 만들었다).
+
+---
+
+## 4. 기준선 ① 지금 그대로
+
+readiness는 있고(10초마다) preStop은 없는 3.6 상태 그대로 교체한다.
+
+```bash
+measure base-now
+```
+
+**이렇게 보이면 성공** (실패 수 · 시각은 매번 다르다):
+
+```txt
+deployment.apps/dashboard-api restarted
+deployment.apps/web restarted
+Waiting for deployment "dashboard-api" rollout to finish: 1 old replicas are pending termination...
+deployment "dashboard-api" successfully rolled out
+deployment "web" successfully rolled out
+
+real	0m18.4s
+...
+probe-loop 끝날 때까지 기다림...
+11:05:31.402  실패  /api/sensors  503
+11:05:31.611  실패  /api/sensors  503
+11:05:33.020  실패  /  503
+
+== probe-loop 결과 (base-now) ==
+주소      http://13.x.x.x:30080
+시간      11:05:20 ~ 11:06:50
+/api/sensors  요청 395 · 실패 2
+/             요청 395 · 실패 1
+합계          요청 790 · 실패 3
+실패 구간   11:05:31.402 ~ 11:05:33.020
+실패 코드  503 ×3
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| `real 0m18s` 안팎 | 교체에 걸린 시간 (새 Pod init → readiness 통과 → 옛 Pod 삭제) |
+| 실패가 **몰려서** 1~3초 | 옛 Pod가 SIGTERM을 받고 포트를 닫은 때. Envoy는 아직 옛 주소를 알고 있다 |
+| 실패 코드 **`503`** | Envoy까지는 왔다 (Gateway는 멀쩡). Envoy가 뒤 Pod에 연결하지 못했거나 연결이 끊겼다. `000`이면 Envoy에도 못 간 것 |
+
+> **실패가 0이 나와도 된다.** Envoy가 목록을 빨리 받은 경우다. 기준선은 "실패할 수 있다"를 보는 것이므로 0이면 한 번 더 (`measure base-now-2`). 두 번 다 0이면 그대로 기록하고 넘어간다.
+
+---
+
+## 5. 기준선 ② probe 없음
+
+readiness · liveness를 **클러스터에서만** 잠깐 지운다 (Git 파일은 그대로. 6장 apply로 되돌아온다). 이 patch도 템플릿을 바꾸므로 교체가 한 번 일어난다. 그것이 끝난 뒤에 잰다.
+
+```bash
+for d in dashboard-api web; do
+  ssh cp "kubectl patch deploy -n iot $d --type json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/readinessProbe\"},{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/livenessProbe\"}]'"
+done
+ssh cp 'kubectl rollout status -n iot deploy/dashboard-api --timeout=3m && kubectl rollout status -n iot deploy/web --timeout=3m'
+ssh cp 'kubectl get deploy -n iot dashboard-api web -o custom-columns=NAME:.metadata.name,READINESS:.spec.template.spec.containers[0].readinessProbe'
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+deployment.apps/dashboard-api patched
+deployment.apps/web patched
+deployment "dashboard-api" successfully rolled out
+deployment "web" successfully rolled out
+NAME            READINESS
+dashboard-api   <none>
+web             <none>
+```
+
+이제 같은 방법으로 잰다:
+
+```bash
+measure base-noprobe
+```
+
+**이렇게 보이면 성공** (①보다 실패가 많다):
+
+```txt
+real	0m9.7s
+...
+11:09:02.115  실패  /api/sensors  503
+11:09:02.330  실패  /api/sensors  503
+11:09:02.545  실패  /api/sensors  503
+11:09:03.871  실패  /  503
+...
+== probe-loop 결과 (base-noprobe) ==
+/api/sensors  요청 398 · 실패 9
+/             요청 398 · 실패 3
+합계          요청 796 · 실패 12
+실패 코드  503 ×12
+```
+
+| ①과 다른 점 | 이유 |
+| --- | --- |
+| 교체가 **빠르다** (`real` 약 10초) | readiness가 없으니 컨테이너가 시작되자마자 Ready로 친다 → 바로 옛 Pod를 지운다 |
+| `/api/sensors` 실패가 **더 많다** | dashboard-api(uvicorn)는 프로세스가 떠도 1~2초 뒤에 포트를 연다. 그 사이 새 Pod로 간 요청이 거부된다 (+ 옛 Pod 문제는 그대로) |
+| `/`는 비슷 | nginx는 시작이 거의 즉시라 "새 Pod가 늦게 여는" 문제가 작다 |
+
+> 기준선 기록: `cat ~/.iot-step3/probe-summary.txt` (한 줄씩 쌓여 있다).
+
+---
+
+## 6. 개선 적용과 다시 재기
+
+### 6.1 적용
+
+```bash
+cd ~/iot-cloud/iot-app
+ssh cp 'rm -rf ~/k8s/raw' && scp -r deploy/raw cp:k8s/
+ssh cp 'kubectl explain pod.spec.containers.lifecycle.preStop.sleep | head -n 6'
+ssh cp 'kubectl apply -f k8s/raw/apps/'
+ssh cp 'for d in sensor-worker dashboard-api web; do kubectl rollout status -n iot deploy/$d --timeout=3m; done'
+ssh cp 'kubectl get deploy -n iot -o custom-columns=NAME:.metadata.name,SURGE:.spec.strategy.rollingUpdate.maxSurge,UNAVAIL:.spec.strategy.rollingUpdate.maxUnavailable,MINREADY:.spec.minReadySeconds,DEADLINE:.spec.progressDeadlineSeconds,GRACE:.spec.template.spec.terminationGracePeriodSeconds,PRESTOP:.spec.template.spec.containers[0].lifecycle.preStop'
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+KIND:       Pod
+VERSION:    v1
+
+FIELD: sleep <SleepAction>
+
+DESCRIPTION:
+...
+configmap/web-nginx-template unchanged
+deployment.apps/dashboard-api configured
+service/dashboard-api unchanged
+deployment.apps/sensor-worker configured
+service/sensor-worker unchanged
+deployment.apps/web configured
+service/web unchanged
+deployment "sensor-worker" successfully rolled out
+deployment "dashboard-api" successfully rolled out
+deployment "web" successfully rolled out
+NAME            SURGE   UNAVAIL   MINREADY   DEADLINE   GRACE   PRESTOP
+dashboard-api   1       0         5          120        30      map[sleep:map[seconds:5]]
+sensor-worker   1       0         5          120        45      <none>
+web             1       0         5          120        30      map[sleep:map[seconds:5]]
+```
+
+readiness 간격도 함께 확인한다:
+
+```bash
+ssh cp 'for d in dashboard-api web; do printf "%-14s " $d; kubectl get deploy -n iot $d -o jsonpath="{.spec.template.spec.containers[0].lifecycle} readiness={.spec.template.spec.containers[0].readinessProbe.periodSeconds}s{\"\n\"}"; done'
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+dashboard-api  {"preStop":{"sleep":{"seconds":5}}} readiness=2s
+web            {"preStop":{"sleep":{"seconds":5}}} readiness=2s
+```
+
+- **`kubectl explain`이 `FIELD: sleep`** 을 보여 주면 이 클러스터가 preStop `sleep`을 안다. `field "sleep" does not exist`면 11장.
+- `configured` = 템플릿이 바뀌어 **이 apply 자체가 교체를 한 번 일으켰다**. 이때 내려간 옛 Pod는 preStop이 없던 Pod이므로 **이번 교체는 재지 않는다.** 다음 교체부터가 개선 후다.
+- 5장에서 지운 probe도 이 apply로 돌아왔다 (`readiness=2s`).
+
+### 6.2 다시 재기
+
+```bash
+measure improved
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+deployment.apps/dashboard-api restarted
+deployment.apps/web restarted
+Waiting for deployment "dashboard-api" rollout to finish: 0 of 1 updated replicas are available...
+Waiting for deployment "dashboard-api" rollout to finish: 1 old replicas are pending termination...
+deployment "dashboard-api" successfully rolled out
+deployment "web" successfully rolled out
+
+real	0m24.6s
+...
+probe-loop 끝날 때까지 기다림...
+
+== probe-loop 결과 (improved) ==
+주소      http://13.x.x.x:30080
+시간      11:15:40 ~ 11:17:10
+/api/sensors  요청 392 · 실패 0
+/             요청 392 · 실패 0
+합계          요청 784 · 실패 0
+```
+
+- **`실패 0`** = 교체하는 동안 밖에서 본 요청이 하나도 실패하지 않았다. **3.9 완료 기준.**
+- `0 of 1 updated replicas are available` = 새 Pod가 Ready가 된 뒤 **minReadySeconds 5초**를 기다리는 중.
+- `real`이 ①보다 몇 초 길다 = minReadySeconds 5초 + preStop 5초. 빨리 끝내는 대신 실패를 없앴다.
+
+한 번 더 돌려 우연이 아닌지 본다:
+
+```bash
+measure improved-2
+cat ~/.iot-step3/probe-summary.txt
+```
+
+**이렇게 보이면 성공**: 이번에도 **`실패 0`**, 요약 파일에 `idle` · `base-now` · `base-noprobe` · `improved` · `improved-2` 다섯 줄.
+
+### 6.3 (선택) 교체 순서를 눈으로 보기
+
+다른 WSL 터미널에서 지켜보고, 이 터미널에서 `ssh cp 'kubectl rollout restart -n iot deploy/dashboard-api'`:
+
+```bash
+ssh cp 'kubectl get pods -n iot -l app.kubernetes.io/name=dashboard-api -w'
+```
+
+| 순서 | 보이는 것 | 설정 |
+| --- | --- | --- |
+| 1 | 새 Pod `Pending` → `Init:0/1` → `PodInitializing` | maxSurge 1 (옛 Pod는 그대로 `1/1 Running`) |
+| 2 | 새 Pod `Running 0/1` → 2초 안에 `1/1` | readiness 2초 |
+| 3 | 5초 동안 둘 다 `1/1` | minReadySeconds 5 |
+| 4 | 옛 Pod `Terminating` (5초 넘게 남아 있음) | preStop sleep 5 → SIGTERM → 종료 |
+| 5 | 옛 Pod 사라짐 | |
+
+Ctrl+C로 지켜보기를 멈춘다.
+
+---
+
+## 7. sensor-worker 교체: 데이터 누락 확인
+
+sensor-worker는 Gateway로 요청을 받지 않으므로 `probe-loop.sh`로 볼 수 없다. **simulator를 켜 둔 채 교체**하고, 그 시간대의 seq가 이어지는지 본다.
+
+### 7.1 simulator 켜고 교체
+
+```bash
+cd ~/iot-cloud/iot-app/simulator && source ../.venv/bin/activate && set -a && source ~/.iot-step3/sim.env && set +a
+nohup python -m sim --publisher mqtt --no-console > ~/.iot-step3/sim.log 2>&1 &
+deactivate; cd ~/iot-cloud/iot-app
+START=$(date +%H:%M:%S); echo "simulator 켬 $START"; sleep 40
+
+OLD=$(ssh cp 'kubectl get pod -n iot -l app.kubernetes.io/name=sensor-worker -o jsonpath="{.items[0].metadata.name}"'); echo "옛 Pod $OLD"
+ssh cp "kubectl logs -n iot -f $OLD" > /tmp/old-worker.log 2>&1 &
+sleep 2
+ssh cp 'kubectl rollout restart -n iot deploy/sensor-worker && sleep 3 && kubectl get pods -n iot -l app.kubernetes.io/name=sensor-worker -o wide && kubectl rollout status -n iot deploy/sensor-worker --timeout=3m'
+sleep 60
+pkill -f 'python -m sim'; END=$(date +%H:%M:%S); echo "simulator 끔 $END"
+sleep 30
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+simulator 켬 11:20:05
+옛 Pod sensor-worker-xxxxxxxxxx-aaaaa
+deployment.apps/sensor-worker restarted
+NAME                             READY   STATUS     RESTARTS   AGE   IP           NODE
+sensor-worker-xxxxxxxxxx-aaaaa   1/1     Running    0          10m   10.244.x.x   worker2
+sensor-worker-yyyyyyyyyy-bbbbb   0/1     Init:0/1   0          3s    10.244.x.x   worker1
+Waiting for deployment "sensor-worker" rollout to finish: 0 of 1 updated replicas are available...
+deployment "sensor-worker" successfully rolled out
+simulator 끔 11:22:10
+```
+
+- 잠깐 **worker가 2개** 동시에 SQS에서 가져간다 (maxSurge 1). 같은 큐를 여럿이 읽어도 SQS가 메시지를 하나씩만 나눠 주므로 괜찮다.
+- 마지막 `sleep 30` = simulator를 끈 뒤 큐에 남은 것을 새 worker가 다 처리할 시간.
+
+### 7.2 빠진 seq 확인
+
+```bash
+.venv/bin/python infra/step3/check/check-seq.py --start "$START" --end "$END"
+for q in iot-ingest-queue iot-ingest-dlq; do printf '%-18s ' $q; aws sqs get-queue-attributes --queue-url "$(aws sqs get-queue-url --queue-name $q --query QueueUrl --output text)" --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text; done
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+구간 11:20:05 ~ 11:22:10 (125초)  테이블 iot_sensor_readings
+센서                  건수            첫 seq            끝 seq  구간  빠짐
+humidity-r01-01       25    1795143605123    1795143605147     1  0
+humidity-r02-01       25    1795143605123    1795143605147     1  0
+power-r01-01          25    1795143605123    1795143605147     1  0
+power-r02-01          25    1795143605123    1795143605147     1  0
+temp-r01-01           25    1795143605123    1795143605147     1  0
+temp-r02-01           25    1795143605123    1795143605147     1  0
+합계 150건 · 빠진 seq 0
+iot-ingest-queue   0	0
+iot-ingest-dlq     0	0
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| 센서마다 약 **25건** | 125초 ÷ 5초. simulator가 켜진 동안 보낸 것 |
+| **`구간 1`** | simulator가 한 번만 켜졌다 (재시작하면 seq가 새로 시작해 2가 된다) |
+| **`빠진 seq 0`** | 교체하는 동안에도 모든 메시지가 DynamoDB에 들어갔다. **3.9 완료 기준** |
+| 큐 **`0 0`**, DLQ **`0 0`** | 남은 메시지 · 처리 중 메시지 · 실패해서 옮겨진 메시지 모두 없다 |
+
+### 7.3 옛 worker가 어떻게 끝났나
+
+```bash
+grep -E '종료 신호|종료$|처리 실패' /tmp/old-worker.log
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+2026-11-20 02:21:00,412 INFO __main__: 종료 신호: 지금 받은 묶음까지 처리하고 멈춤
+2026-11-20 02:21:13,870 INFO __main__: 종료
+```
+
+- **`종료 신호` → `종료`** 가 둘 다 있다 = SIGTERM을 받고 **지금 기다리던 SQS long poll(최대 20초)을 끝내고, 받은 것을 처리 · 삭제한 뒤** 스스로 끝났다. 위 예는 13초. grace 45초 안이라 강제 종료(SIGKILL)되지 않았다.
+- 시각이 UTC(앱 로그)라 내 시계보다 9시간 이르다.
+- `종료`가 없으면 grace 안에 못 끝나 **강제로 죽은 것**이다. 그래도 SQS가 30초 뒤 다시 주므로 빠지지는 않는다 (7.2가 0이면 된다). 계속 그러면 같은 메시지가 3번 넘게 돌아 **DLQ로 간다** (3.5 `maxReceiveCount 3`). grace를 넉넉히 두는 이유다.
+
+---
+
+## 8. 실패한 롤아웃 → rollout undo → Git과 맞추기
+
+없는 이미지 태그로 바꿔 **롤아웃이 막히는** 상황을 만든다. maxUnavailable 0이라 **옛 Pod가 계속 응답**해야 하고, 120초 뒤 실패로 표시돼야 한다.
+
+### 8.1 망가뜨리기
+
+```bash
+bash infra/step3/check/probe-loop.sh -d 150 -l failed-rollout -u "$GW" > /tmp/probe-failed.log 2>&1 & P=$!
+sleep 3
+ssh cp 'kubectl annotate -n iot deploy/dashboard-api kubernetes.io/change-cause="3.9 실패 실습: 없는 태그 no-such-tag" --overwrite >/dev/null
+  kubectl set image -n iot deploy/dashboard-api dashboard-api=goungbast251/iot-dashboard-api:no-such-tag
+  sleep 20; kubectl get pods -n iot -l app.kubernetes.io/name=dashboard-api
+  time kubectl rollout status -n iot deploy/dashboard-api --timeout=3m'
+```
+
+**이렇게 보이면 성공** (마지막 줄까지 약 2분):
+
+```txt
+deployment.apps/dashboard-api image updated
+NAME                             READY   STATUS             RESTARTS   AGE
+dashboard-api-xxxxxxxxxx-aaaaa   1/1     Running            0          9m
+dashboard-api-zzzzzzzzzz-ccccc   0/1     ImagePullBackOff   0          20s
+Waiting for deployment "dashboard-api" rollout to finish: 1 old replicas are pending termination...
+error: deployment "dashboard-api" exceeded its progress deadline
+
+real	1m41.3s
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| 새 Pod **`ImagePullBackOff`** | Docker Hub에 `no-such-tag`가 없다 (init container는 `:step2.4`라 통과했고, 본 컨테이너에서 막힘) |
+| 옛 Pod **`1/1 Running`** 그대로 | maxUnavailable 0: 새것이 Ready가 아니면 옛것을 내리지 않는다 |
+| **`exceeded its progress deadline`** | 120초(`progressDeadlineSeconds`) 동안 진행이 없었다. 기본 600초였다면 10분을 기다렸다 |
+
+상태와 요청 결과:
+
+```bash
+ssh cp 'kubectl get deploy -n iot dashboard-api -o jsonpath="{range .status.conditions[*]}{.type}={.status} {.reason}{\"\n\"}{end}"'
+wait $P; sed -n '/== probe-loop 결과/,$p' /tmp/probe-failed.log
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+Available=True MinimumReplicasAvailable
+Progressing=False ProgressDeadlineExceeded
+
+== probe-loop 결과 (failed-rollout) ==
+/api/sensors  요청 650 · 실패 0
+/             요청 650 · 실패 0
+합계          요청 1300 · 실패 0
+```
+
+- **`Available=True`** (옛 Pod가 일함) + **`Progressing=False ProgressDeadlineExceeded`** (새 것은 막힘). 실제 운영이라면 CI · 알림이 이 조건을 보고 사람을 부른다.
+- **`실패 0`** = 롤아웃이 실패해도 서비스는 끊기지 않았다. Kubernetes가 자동으로 되돌리지는 **않는다** (멈춰 있을 뿐). 되돌리는 것은 사람이 한다.
+
+### 8.2 되돌리기
+
+```bash
+ssh cp 'kubectl rollout history -n iot deploy/dashboard-api'
+ssh cp 'kubectl rollout undo -n iot deploy/dashboard-api && kubectl rollout status -n iot deploy/dashboard-api --timeout=2m'
+ssh cp 'kubectl get pods -n iot -l app.kubernetes.io/name=dashboard-api; kubectl get deploy -n iot dashboard-api -o jsonpath="{.spec.template.spec.containers[0].image}{\"\n\"}"'
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+deployment.apps/dashboard-api
+REVISION  CHANGE-CAUSE
+3         <none>
+4         <none>
+5         <none>
+6         3.9 실패 실습: 없는 태그 no-such-tag
+deployment.apps/dashboard-api rolled back
+deployment "dashboard-api" successfully rolled out
+NAME                             READY   STATUS    RESTARTS   AGE
+dashboard-api-xxxxxxxxxx-aaaaa   1/1     Running   0          12m
+goungbast251/iot-dashboard-api:step2.4
+```
+
+- REVISION 번호는 내 화면과 다르다 (5 · 6장에서 교체한 횟수만큼). **마지막 번호에 change-cause** 가 붙어 있으면 된다.
+- `undo` = 바로 앞 revision(멀쩡하던 ReplicaSet)의 템플릿으로 되돌린다. 그 ReplicaSet의 Pod가 아직 살아 있으므로 **새 Pod 없이** 바로 끝나고, 막혀 있던 Pod만 지워진다. 남은 Pod 이름이 8.1의 옛 Pod(`...-aaaaa`)와 같다.
+
+### 8.3 Git과 맞추기
+
+`set image` · `undo`는 **클러스터만** 바꾼다. 기준은 Git의 `deploy/raw/apps/dashboard-api.yaml`이다. 둘이 같은지 확인하고, 실습 표시도 지운다.
+
+```bash
+ssh cp 'kubectl annotate -n iot deploy/dashboard-api kubernetes.io/change-cause- >/dev/null; kubectl diff -f k8s/raw/apps/dashboard-api.yaml; echo "diff 종료 코드 $?"'
+ssh cp 'kubectl apply -f k8s/raw/apps/dashboard-api.yaml'
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+diff 종료 코드 0
+deployment.apps/dashboard-api unchanged
+service/dashboard-api unchanged
+```
+
+- **`diff 종료 코드 0`** = 클러스터와 Git 파일이 같다. `1`이면 다른 곳이 화면에 나온다 → 아래 `apply`가 Git 쪽으로 맞춘다 (`configured`).
+- 규칙: **급할 때는 `undo`로 먼저 살리고, 끝나면 Git을 기준으로 다시 `apply`** 한다. 원인을 고친 새 이미지 태그는 **Git 파일을 고쳐서** 올린다 (`set image`로 두면 다음 apply 때 되돌아간다). 3.12 · 3.13에서는 이것이 `helm rollback` · Git revert가 된다.
+
+---
+
+## 9. 결과를 보는 다른 방법 · 다음 단계로 넘기는 것
+
+- 측정 기록: `cat ~/.iot-step3/probe-summary.txt` (이름표 · 요청 · 실패가 한 줄씩). 자세한 실패 시각은 `/tmp/probe-<이름표>.log`.
+- Envoy 쪽에서 본 실패: `ssh cp 'kubectl logs -n envoy-gateway-system deploy/envoy-iot-gw -c envoy --since=10m | grep -c " 503 "'` (요청 기록 중 503 줄 수).
+- 교체 이력: `ssh cp 'kubectl get rs -n iot'` (옛 ReplicaSet이 `0 0 0`으로 최대 5개 남는다, `revisionHistoryLimit`).
+
+| 다음에서 | 이번 것 |
+| --- | --- |
+| 3.10 리소스 · 분산 · PDB | 같은 `probe-loop.sh`로 **drain 중 실패**를 잰다. replicas 2가 되어도 `maxUnavailable 0` · `maxSurge 1`이 숫자로 적혀 있어 그대로 |
+| 3.12 Helm chart | 2.1의 값들이 values (`rollingUpdate`, `minReadySeconds`, `readiness`, `preStop`, `terminationGracePeriodSeconds`). 되돌리기는 `helm rollback` |
+| 3.13 Kustomize | 되돌리기는 Git revert → 다시 `apply` (8.3의 규칙) |
+
+---
+
+## 10. 단계를 마칠 때: 요금 멈추기
+
+3.5부터 단계가 끝날 때마다 실행한다 (3.6 10장과 같다). 7장의 simulator도 꺼졌는지 함께 본다:
+
+```bash
+cd ~/iot-cloud/iot-app
+bash infra/step3/stop-step.sh
+```
+
+**이렇게 보이면 성공** (끝 부분):
+
+```txt
+iot-step3-instance-cp	stopped	-
+iot-step3-instance-worker1	stopped	-
+iot-step3-instance-worker2	stopped	-
+EBS 볼륨          3개 · 90GB   (정지해도 과금. 지우는 것은 3.14)
+Elastic IP        0개           (0이어야 함)
+NAT Gateway       0개           (0이어야 함)
+Load Balancer     0개           (0이어야 함, step3는 NodePort)
+SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 보내는 중)
+...
+끝: 시간당 요금 없음. 남는 것은 EBS 90GB 저장 요금뿐이다.
+```
+
+- 개선한 설정(strategy · probe · preStop · grace)은 etcd에 있으므로 다음에 켜면 **그대로** 돌아온다.
+- `DLQ 0`이어야 한다. 7장에서 worker가 강제로 죽은 일이 반복됐다면 여기에 쌓인다.
+
+---
+
+## 11. 문제 해결
+
+| 증상 | 원인 | 해결 |
+| --- | --- | --- |
+| 3장 `시작 실패: ... → 000` | Gateway에 처음부터 못 붙음 | 3.8 7장 확인, `start-cluster.sh` 다시 (보안 그룹 IP) |
+| 3장 `idle`인데 실패가 나옴 | 내 네트워크 · Wi-Fi가 흔들림, 앱 오류 | `/tmp`가 아닌 화면의 실패 코드 확인. `500`이면 `kubectl logs -n iot deploy/dashboard-api`. 다른 망에서 다시 |
+| `measure` 가 `command not found` | 다른 터미널 · 새 터미널 | 3장의 `GW=` 줄과 `measure() {...}`를 다시 붙여 넣는다 |
+| `measure` 결과가 비어 있음 | probe-loop가 시작 전 확인에서 멈춤 | `cat /tmp/probe-<이름표>.log` 의 `시작 실패` 줄 |
+| 4 · 5장 실패가 계속 0 | Envoy가 목록을 빨리 받음 (정상일 수 있음) | 한 번 더 재고, 그래도 0이면 그대로 기록 |
+| 5장 patch `the server rejected our request ... remove operation does not apply` | 이미 probe가 없음 (5장을 두 번 실행) | 그대로 넘어가도 된다 |
+| 6장 `field "sleep" does not exist` | 클러스터가 preStop sleep을 모름 (1.36에서는 안 생김) | `ssh cp kubectl version`. 대신 `exec: {command: ["sleep","5"]}` (api · web 이미지는 alpine이라 `sleep`이 있다) |
+| 6장 apply 뒤 `Pending` 새 Pod가 안 사라짐 | maxSurge 1개를 띄울 자원 부족 | `kubectl describe pod`의 Events(`Insufficient cpu/memory`). 3.10 전에는 requests가 없어서 드묾 |
+| 6.2 `improved`인데 실패 1~2건 | preStop 5초로도 Envoy 반영이 늦음 · 내 네트워크 | 한 번 더. 계속 나면 실패 시각과 Envoy 로그 `503` 줄 비교, preStop을 8~10초로 늘려 다시 (grace 30초 안) |
+| 7.2 `조회된 것이 없다` | `START`·`END` 변수가 비었음, simulator가 안 켜짐, 1시간 지남 | `echo $START $END`, `tail ~/.iot-step3/sim.log` |
+| 7.2 `빠짐` 1 이상 | 그 시간에 simulator가 invalid 시나리오였음, 처리 실패 | `kubectl logs -n iot deploy/sensor-worker \| grep 처리 실패`, DLQ 개수. simulator는 normal로 |
+| 7.2 `구간 2` | simulator를 중간에 다시 켰음 | 빠짐은 구간 안에서만 세므로 괜찮다 |
+| 7.2 큐 `NotVisible` 1 이상 | 아직 처리 중 · 30초 기다림 부족 | 30초 뒤 다시 |
+| 7.3 `종료` 줄이 없음 | grace 안에 못 끝나 SIGKILL | `kubectl get deploy -n iot sensor-worker -o jsonpath='{.spec.template.spec.terminationGracePeriodSeconds}'`가 45인지 |
+| 8.1 새 Pod가 `ErrImagePull`에서 안 바뀜 | 정상 (곧 `ImagePullBackOff`) | 기다림 |
+| 8.1 `rollout status`가 3분 넘게 안 끝남 | `progressDeadlineSeconds`가 600 그대로 | 6장 apply가 됐는지 3장의 표 명령으로 `DEADLINE 120` |
+| 8.2 `undo` 뒤에도 이미지가 `no-such-tag` | undo를 두 번 함 (앞의 앞으로 감) | `kubectl apply -f k8s/raw/apps/dashboard-api.yaml` (Git 기준) |
+| 8.3 `diff 종료 코드 1` | 클러스터가 Git과 다름 | 바로 아래 `apply`로 맞춘다 (`configured`) |
+
+---
+
+## 12. 결과 요약
+
+### 완료 기준
+
+| 확인 | 기준 | 어디서 |
+| --- | --- | --- |
+| 측정 도구 | `idle` 실패 0 | 3장 |
+| 기준선 | ① 지금 그대로 · ② probe 없음의 실패 수 기록 | 4 · 5장 |
+| 개선 설정 | `1 0 5 120`, grace 30 · 45, preStop `sleep 5`, readiness 2초 | 6.1 |
+| **api · web 교체** | **`improved` · `improved-2` 실패 0** | 6.2 |
+| **sensor-worker 교체** | **빠진 seq 0**, 큐 · DLQ 0, 옛 worker `종료 신호` → `종료` | 7장 |
+| 롤아웃 실패 | `ProgressDeadlineExceeded` + 실패 0 → `undo` → `diff 종료 코드 0` | 8장 |
+| 정리 | `stop-step.sh` 끝에 **`시간당 요금 없음`** | 10장 |
+
+### 상태 (시작 → 끝)
+
+| 항목 | 시작 (3.8 끝) | 끝 (3.9) |
+| --- | --- | --- |
+| 롤링 전략 | 기본 25% · 25%, minReady 0, deadline 600 | **maxUnavailable 0 · maxSurge 1**, minReady **5**, deadline **120**, history 5 |
+| api · web | readiness 10초, preStop 없음, grace 30 | readiness **2초**, **preStop sleep 5**, grace 30 |
+| sensor-worker | grace 30 | grace **45** |
+| 측정 도구 | 없음 | `infra/step3/check/probe-loop.sh` · `check-seq.py` |
+| AWS | 변화 없음 | 변화 없음 |
+
+### 실제 실행 결과 (실행 후 채움)
+
+| 항목 | 결과 |
+| --- | --- |
+| 실행 날짜 | |
+| `idle` 요청 · 실패 | |
+| 기준선 ① `base-now` 실패 · 교체 시간 | |
+| 기준선 ② `base-noprobe` 실패 · 교체 시간 | |
+| 개선 후 `improved` · `improved-2` 실패 · 교체 시간 | |
+| sensor-worker: 건수 · 빠진 seq · `종료 신호`→`종료` 걸린 시간 | |
+| 실패 롤아웃: `rollout status` 실패까지 시간 · 요청 실패 | |
+
+다음 단계: **3.10 리소스 · 분산 · PDB** (metrics-server → requests · limits → replicas 2 + topologySpread → PDB → 요청을 보내면서 drain, 실패 0건).

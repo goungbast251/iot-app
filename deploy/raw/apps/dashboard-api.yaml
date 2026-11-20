@@ -1,4 +1,5 @@
 # step3.6 dashboard-api: DynamoDB 읽기 전용 REST API (/api/*), /healthz
+#   step3.9: 무중단 롤링 (strategy · minReadySeconds · progressDeadlineSeconds · readiness 2초 · preStop sleep 5)
 #   자격 증명은 Secret aws-dashboard-api (IAM 사용자 iot-step3-dashboard-api, 쓰기 권한 없음)
 apiVersion: apps/v1
 kind: Deployment
@@ -10,6 +11,15 @@ metadata:
     app.kubernetes.io/part-of: iot
 spec:
   replicas: 1
+  # step3.9 무중단 롤링: 새 Pod가 Ready가 되고 minReadySeconds를 버틴 뒤에야 옛 Pod를 내린다
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0                # 교체 중에도 Ready Pod 수가 replicas 아래로 안 내려간다
+      maxSurge: 1                      # 잠깐 1개를 더 띄운다 (t3.medium 3대에 여유 있음)
+  minReadySeconds: 5                   # Ready가 된 뒤 5초 더 버텨야 "쓸 수 있음"으로 친다 (바로 죽는 Pod 거르기)
+  progressDeadlineSeconds: 120         # 120초 안에 진행이 없으면 롤아웃 실패(ProgressDeadlineExceeded)로 표시
+  revisionHistoryLimit: 5              # rollout undo 로 돌아갈 수 있는 옛 ReplicaSet 수
   selector:
     matchLabels:
       app.kubernetes.io/name: dashboard-api
@@ -19,6 +29,7 @@ spec:
         app.kubernetes.io/name: dashboard-api
         app.kubernetes.io/part-of: iot
     spec:
+      terminationGracePeriodSeconds: 30   # step3.9: preStop 5초 + 요청 마무리. 기본값 30을 그대로 적어 둔다
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -57,12 +68,21 @@ spec:
                 name: iot-app-config
             - secretRef:
                 name: aws-dashboard-api
-          # readiness는 /healthz 그대로 (DynamoDB를 넣지 않는다, 11/18 결정). 3.9에서 간격을 다듬는다
+          # readiness는 /healthz 그대로 (DynamoDB를 넣지 않는다, 11/18 결정)
+          # step3.9: 2초마다 확인 → 새 Pod는 뜨자마자(최대 2초) 요청을 받고, 고장 난 Pod는 4초 안에 빠진다
           readinessProbe:
             httpGet:
               path: /healthz
               port: http
-            periodSeconds: 10
+            periodSeconds: 2
+            failureThreshold: 2
+            timeoutSeconds: 1
+          # step3.9: 종료 전에 5초 기다린다. 그동안 Endpoint에서 빠진 것이 Envoy까지 전해져 새 요청이 안 온다.
+          #   그 뒤 SIGTERM → 받던 요청만 마치고 끝난다. sleep 동작은 kubelet이 하므로 이미지에 sleep 명령이 없어도 된다
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5
           livenessProbe:
             httpGet:
               path: /healthz

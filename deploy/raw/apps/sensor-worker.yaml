@@ -1,4 +1,5 @@
 # step3.6 sensor-worker: SQS iot-ingest-queue → 판정 → DynamoDB · SNS
+#   step3.9: 무중단 롤링 (strategy · minReadySeconds · progressDeadlineSeconds)
 #   이미지 · 코드는 step2.4 그대로. 자격 증명은 Secret aws-sensor-worker (IAM 사용자 iot-step3-sensor-worker)
 apiVersion: apps/v1
 kind: Deployment
@@ -10,6 +11,15 @@ metadata:
     app.kubernetes.io/part-of: iot
 spec:
   replicas: 1
+  # step3.9 무중단 롤링: 새 Pod가 Ready가 되고 minReadySeconds를 버틴 뒤에야 옛 Pod를 내린다
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0                # 교체 중에도 Ready Pod 수가 replicas 아래로 안 내려간다
+      maxSurge: 1                      # 잠깐 1개를 더 띄운다 (t3.medium 3대에 여유 있음)
+  minReadySeconds: 5                   # Ready가 된 뒤 5초 더 버텨야 "쓸 수 있음"으로 친다 (바로 죽는 Pod 거르기)
+  progressDeadlineSeconds: 120         # 120초 안에 진행이 없으면 롤아웃 실패(ProgressDeadlineExceeded)로 표시
+  revisionHistoryLimit: 5              # rollout undo 로 돌아갈 수 있는 옛 ReplicaSet 수
   selector:
     matchLabels:
       app.kubernetes.io/name: sensor-worker
@@ -19,6 +29,7 @@ spec:
         app.kubernetes.io/name: sensor-worker
         app.kubernetes.io/part-of: iot
     spec:
+      terminationGracePeriodSeconds: 45   # step3.9: SIGTERM 뒤 long poll(최대 20초) + 받은 묶음 처리 · 삭제까지 기다린다. 기본 30초보다 넉넉히
       securityContext:
         runAsNonRoot: true              # 이미지의 USER 10001(숫자)로 확인. root면 컨테이너를 만들지 않는다
         seccompProfile:
