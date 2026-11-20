@@ -312,37 +312,6 @@ real	0m3.770s
 
 > 기준선 기록: `cat ~/.iot-step3/probe-summary.txt` (한 줄씩 쌓여 있다).
 
-### 5.1 (실습) web도 늦게 뜨게 해서 `/` 실패 만들기
-
-web(nginx)은 시작하자마자 포트를 열어서 probe가 없어도 실패가 안 난다. **web 컨테이너가 5초 늦게 시작하도록 클러스터에서만** 바꿔 "느리게 뜨는 앱"을 흉내 낸다 (Git 파일은 그대로. 6.4에서 되돌린다).
-
-```bash
-ssh cp 'kubectl patch deploy -n iot web --type json --patch-file /dev/stdin' <<'EOF'
-[{"op": "add", "path": "/spec/template/spec/containers/0/command", "value": ["sh", "-c", "echo 'web: 5초 늦게 시작'; sleep 5; exec /docker-entrypoint.sh nginx -g 'daemon off;'"]}]
-EOF
-ssh cp 'kubectl rollout status -n iot deploy/web --timeout=3m && kubectl logs -n iot deploy/web -c web | head -n 1'
-measure base-noprobe-slow
-```
-
-**이렇게 보이면 성공**:
-
-```txt
-deployment.apps/web patched
-deployment "web" successfully rolled out
-web: 5초 늦게 시작
-...
-== probe-loop 결과 (base-noprobe-slow) ==
-/api/sensors  요청 2xx · 실패 1x
-/             요청 2xx · 실패 1x
-합계          요청 5xx · 실패 2x
-실패 코드  503 ×2x
-```
-
-- **`/`도 실패**가 5초 가까이 몰려서 나온다 = readiness가 없으니 web이 포트를 열기 전에 Ready로 쳐서 옛 Pod를 바로 지웠다.
-- `command`는 이미지의 시작 명령을 바꾼다. `sleep 5` 뒤에 원래 명령(`/docker-entrypoint.sh nginx -g 'daemon off;'`)을 그대로 실행한다. 앱 이미지는 바꾸지 않았다.
-- 이 `command`는 6장 `apply`로 **지워지지 않는다** (Git 파일에 없는 필드를 `patch`로 넣었기 때문. `apply`는 자기가 넣은 적 있는 필드만 지운다). 그래서 6.2에서 "느리게 떠도 readiness가 막아 주는지"까지 보고, 6.4에서 직접 지운다.
-
-
 ---
 
 ## 6. 개선 적용과 다시 재기
@@ -400,11 +369,6 @@ web            {"preStop":{"sleep":{"seconds":5}}} readiness=2s
 - **`kubectl explain`이 `FIELD: sleep`** 을 보여 주면 이 클러스터가 preStop `sleep`을 안다. `field "sleep" does not exist`면 11장.
 - `configured` = 템플릿이 바뀌어 **이 apply 자체가 교체를 한 번 일으켰다**. 이때 내려간 옛 Pod는 preStop이 없던 Pod이므로 **이번 교체는 재지 않는다.** 다음 교체부터가 개선 후다.
 - 5장에서 지운 probe도 이 apply로 돌아왔다 (`readiness=2s`).
-- 5.1을 했다면 web의 `sleep 5`는 **남아 있다** (아래 명령에 `sh -c ... sleep 5 ...`가 나온다). 6.2에서 그대로 재고 6.4에서 지운다.
-
-```bash
-ssh cp 'kubectl get deploy -n iot web -o jsonpath="{.spec.template.spec.containers[0].command}{\"\n\"}"'
-```
 
 ### 6.2 다시 재기
 
@@ -437,7 +401,6 @@ probe-loop 끝날 때까지 기다림...
 - **`실패 0`** = 교체하는 동안 밖에서 본 요청이 하나도 실패하지 않았다. **3.9 완료 기준.**
 - `0 of 1 updated replicas are available` = 새 Pod가 Ready가 된 뒤 **minReadySeconds 5초**를 기다리는 중.
 - `real`이 ①보다 몇 초 길다 = minReadySeconds 5초 + preStop 5초. 빨리 끝내는 대신 실패를 없앴다.
-- 5.1의 `sleep 5`가 남아 있으면 web은 5초 늦게 포트를 열지만 **readiness(2초)가 통과할 때까지 요청을 보내지 않아** `/`도 실패 0이다. 대신 교체 시간이 5초쯤 더 길다.
 
 한 번 더 돌려 우연이 아닌지 본다:
 
@@ -465,23 +428,6 @@ ssh cp 'kubectl get pods -n iot -l app.kubernetes.io/name=dashboard-api -w'
 | 5 | 옛 Pod 사라짐 | |
 
 Ctrl+C로 지켜보기를 멈춘다.
-
-### 6.4 5.1의 `sleep 5` 되돌리기 (5.1을 했을 때만)
-
-```bash
-ssh cp 'kubectl patch deploy -n iot web --type json -p "[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/command\"}]"'
-ssh cp 'kubectl rollout status -n iot deploy/web --timeout=3m; kubectl diff -f k8s/raw/apps/web.yaml >/dev/null; echo "diff 종료 코드 $?"'
-```
-
-**이렇게 보이면 성공**:
-
-```txt
-deployment.apps/web patched
-deployment "web" successfully rolled out
-diff 종료 코드 0
-```
-
-- **`diff 종료 코드 0`** = web이 다시 Git 파일과 같다. `1`이면 `ssh cp 'kubectl diff -f k8s/raw/apps/web.yaml'`로 남은 차이를 본다.
 
 ---
 
@@ -730,8 +676,6 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | `measure` 결과가 비어 있음 | probe-loop가 시작 전 확인에서 멈춤 | `cat /tmp/probe-<이름표>.log` 의 `시작 실패` 줄 |
 | 4 · 5장 실패가 계속 0 | Envoy가 목록을 빨리 받음 (정상일 수 있음) | 한 번 더 재고, 그래도 0이면 그대로 기록 |
 | 5장 patch `the server rejected our request ... remove operation does not apply` | 이미 probe가 없음 (5장을 두 번 실행) | 그대로 넘어가도 된다 |
-| 5.1 web Pod `CrashLoopBackOff` | `command` 따옴표가 깨짐 | `kubectl logs -n iot deploy/web -c web`. 6.4의 remove patch로 되돌리고 5.1 상자를 다시 그대로 붙여 넣는다 |
-| 6.4 `diff 종료 코드 1` | `command`가 아직 남음 · 다른 patch가 남음 | `kubectl diff -f k8s/raw/apps/web.yaml`로 차이 확인 |
 | 6장 `field "sleep" does not exist` | 클러스터가 preStop sleep을 모름 (1.36에서는 안 생김) | `ssh cp kubectl version`. 대신 `exec: {command: ["sleep","5"]}` (api · web 이미지는 alpine이라 `sleep`이 있다) |
 | 6장 apply 뒤 `Pending` 새 Pod가 안 사라짐 | maxSurge 1개를 띄울 자원 부족 | `kubectl describe pod`의 Events(`Insufficient cpu/memory`). 3.10 전에는 requests가 없어서 드묾 |
 | 6.2 `improved`인데 실패 1~2건 | preStop 5초로도 Envoy 반영이 늦음 · 내 네트워크 | 한 번 더. 계속 나면 실패 시각과 Envoy 로그 `503` 줄 비교, preStop을 8~10초로 늘려 다시 (grace 30초 안) |
@@ -780,7 +724,6 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | 기준선 ① `base-now` 실패 · 교체 시간 | |
 | (선택) `base-now-fast` 실패 (0.05초 간격) | |
 | 기준선 ② `base-noprobe` 실패 · 교체 시간 | |
-| (실습) `base-noprobe-slow` 실패 (web 5초 늦게) | |
 | 개선 후 `improved` · `improved-2` 실패 · 교체 시간 | |
 | sensor-worker: 건수 · 빠진 seq · `종료 신호`→`종료` 걸린 시간 | |
 | 실패 롤아웃: `rollout status` 실패까지 시간 · 요청 실패 | |
