@@ -7,8 +7,9 @@
 | 측정 도구 2개 | `probe-loop.sh` (요청 실패 세기), `check-seq.py` (seq 빠짐 세기) |
 | 기준선 ① 지금 그대로 (readiness 10초 · preStop 없음) | 교체 중 **실패 몇 건** (매번 다름) |
 | 기준선 ② probe 없음 | 실패가 **더 많아짐** |
-| 개선: maxUnavailable 0 · maxSurge 1 · minReadySeconds 5 · readiness 2초 · **preStop sleep 5** | 교체 중 **실패 0건** |
-| sensor-worker 교체 (grace 45초) | **빠진 seq 0**, 큐 · DLQ 0 |
+| 실측: 새 Pod가 포트를 여는 시간 · 옛 Pod로 요청이 언제까지 오나 | api **약 3초**, web 0.2초 안 · SIGTERM 뒤 요청 **없음** |
+| 개선 (실측으로 정한 값): maxUnavailable 0 · maxSurge 1 · minReadySeconds 5 · **startupProbe(api) · readiness 1초 · preStop sleep 2** | 교체 중 **실패 0건** |
+| sensor-worker 교체 (grace 30초, 실측 확인) | **빠진 seq 0**, 큐 · DLQ 0 |
 | 실패한 롤아웃 (없는 이미지 태그) | 120초 뒤 **`ProgressDeadlineExceeded`**, 그동안도 실패 0건 → **`rollout undo`** → Git과 같은지 확인 |
 
 - 회색 상자 안의 명령을 **복사해서 붙여 넣고 Enter**만 누르면 된다. **모두 WSL**에서, **같은 터미널 하나**에서 실행한다 (4장에서 만든 `measure` 함수를 끝까지 쓴다).
@@ -73,18 +74,18 @@ sequenceDiagram
   participant V as Envoy
   Note over K,V: 옛 Pod 삭제 시작 (Terminating)
   par 동시에 출발
-    K->>K: preStop sleep 5초
+    K->>K: preStop sleep 2초
   and
     E->>E: 옛 Pod 주소를 serving=false로
     E-->>V: 컨트롤러가 새 목록을 내려보냄 (조금 걸림)
   end
   Note over V: 이제 새 Pod로만 보냄
-  K->>A: SIGTERM (5초 뒤)
+  K->>A: SIGTERM (2초 뒤)
   A->>A: 받던 요청만 마치고 종료
 ```
 
 - preStop이 **없으면** SIGTERM이 바로 가서, Envoy가 아직 옛 Pod로 보내는 동안 앱이 포트를 닫는다 → `503`.
-- preStop **5초**는 그 "목록이 Envoy까지 가는 시간"을 기다려 주는 것이다. 앱 코드는 바꾸지 않는다.
+- preStop은 그 "목록이 Envoy까지 가는 시간"을 기다려 주는 것이다. 몇 초가 필요한지는 **5.1에서 잰다** (이 클러스터는 0.3초 안 → 여유분 2초). 앱 코드는 바꾸지 않는다.
 - sensor-worker는 요청을 받지 않는다 (SQS에서 **가져온다**). 대신 **SIGTERM 뒤 지금 받은 묶음을 끝까지 처리 · 삭제할 시간**(grace)이 필요하다. 시간이 모자라 강제로 죽어도 SQS가 30초 뒤 다시 주므로 **빠지지는 않지만** 늦어지고 같은 메시지를 두 번 처리한다.
 
 ---
@@ -96,12 +97,14 @@ sequenceDiagram
 | 설정 | 지금 (3.6) | 바꾼 값 | 대상 | 이유 |
 | --- | --- | --- | --- | --- |
 | `strategy.rollingUpdate` | 기본 `25%` · `25%` | **`maxUnavailable: 0` · `maxSurge: 1`** | 3개 모두 | 기본값도 replicas 1에서는 반올림으로 0 · 1이 되지만, 3.10에서 replicas 2로 늘려도 같게 **숫자로 적는다** |
-| `minReadySeconds` | 0 | **5** | 3개 모두 | Ready 직후 바로 죽는 Pod를 "다 됐다"로 치지 않는다 |
+| `minReadySeconds` | 0 | **5** | 3개 모두 | Ready 직후 바로 죽는 Pod를 "다 됐다"로 치지 않는다. 요청 실패와는 상관없고 교체 시간만 5초 늘린다. replicas 1에서 새 Pod가 뜨자마자 죽으면 옛 Pod는 이미 없으므로 이 보호는 남긴다 |
 | `progressDeadlineSeconds` | 600 | **120** | 3개 모두 | 막힌 롤아웃을 2분 안에 실패로 표시 (8장) |
 | `revisionHistoryLimit` | 10 | **5** | 3개 모두 | undo로 돌아갈 옛 ReplicaSet 수 |
-| readinessProbe | 10초마다 | **2초마다, 2번 실패면 빠짐, 응답 1초** | api · web | 새 Pod가 최대 2초 안에 요청을 받고, 고장 난 Pod는 4초 안에 빠진다 |
-| `lifecycle.preStop` | 없음 | **`sleep: {seconds: 5}`** | api · web | 1장. kubelet이 기다리므로 이미지에 `sleep` 명령이 없어도 된다 |
-| `terminationGracePeriodSeconds` | 30 (기본) | api · web **30** (적어 둠), sensor-worker **45** | 3개 | preStop 5초 + 마무리. worker는 long poll 최대 20초 + 처리 |
+| `startupProbe` | 없음 | **1초마다, 최대 30번** | api | 실측 시작 약 3초. 포트를 연 뒤 1초 안에 시작 확인, 느려져도 30초까지 기다림. 통과 전엔 readiness · liveness가 돌지 않아 `initialDelaySeconds` 추측이 필요 없다 |
+| readinessProbe | 10초마다 | **1초마다, 3번 실패면 빠짐, 응답 1초** | api · web | 새 Pod가 뜨고 1초 안에 요청을 받고, 고장 난 Pod는 3초 안에 빠진다 |
+| livenessProbe (api) | 10초 뒤부터 20초마다 | **10초마다** (`initialDelaySeconds` 없음) | api | startupProbe가 시작을 지켜 주므로 지연을 추측하지 않는다 |
+| `lifecycle.preStop` | 없음 | **`sleep: {seconds: 2}`** | api · web | 실측으로는 0.3초 안에 Envoy가 반영 → 부하 · Envoy 2대(3.10)를 위한 여유 2초. kubelet이 기다리므로 이미지에 `sleep` 명령이 없어도 된다 |
+| `terminationGracePeriodSeconds` | 30 (기본) | **30** (3개 모두 적어 둠) | 3개 | api · web: preStop 2초 + 마무리(실측 0.1초). worker: long poll 최대 20초 + 처리 → 30초로 충분 (7.3에서 실측 확인) |
 
 sensor-worker의 readiness(`/healthz` = 90초 안에 SQS를 받아 봤나)는 그대로 둔다. 요청이 오지 않으므로 롤아웃 진행에만 쓰인다.
 
@@ -308,9 +311,88 @@ real	0m3.770s
 | `/api/sensors` **10건이 2.5초 동안 몰림** | dashboard-api(uvicorn)는 프로세스가 떠도 약 2.5초 뒤에 포트를 연다. 그 사이 새 Pod로 간 요청이 모두 `503` |
 | `/`는 **0** | nginx는 시작하자마자 포트를 열어 "새 Pod가 늦게 여는" 틈이 거의 없다 |
 
-> ①(실패 0, 3회)과 합치면: 이 클러스터에서 교체 중 실패를 만드는 것은 **옛 Pod가 내려갈 때가 아니라 새 Pod가 준비 전에 요청을 받을 때**다. 6장에서 readiness(2초)를 다시 넣으면 이 10건이 0이 되는지 본다.
+> ①(실패 0, 3회)과 합치면: 이 클러스터에서 교체 중 실패를 만드는 것은 **옛 Pod가 내려갈 때가 아니라 새 Pod가 준비 전에 요청을 받을 때**다. 6장에서 startupProbe · readiness(1초)를 넣으면 이 10건이 0이 되는지 본다.
 
 > 기준선 기록: `cat ~/.iot-step3/probe-summary.txt` (한 줄씩 쌓여 있다).
+
+### 5.1 실측: 새 Pod가 뜨는 시간 · 옛 Pod로 요청이 언제까지 오나
+
+6장의 값(readiness 간격, startupProbe, preStop 길이)을 **추측하지 않고 이 서비스에서 잰 값으로** 정한다. probe가 없는 지금 상태가 앱 자체의 시작 · 종료를 보기에 알맞다.
+
+**① 새 Pod가 포트를 여는 시간**
+
+```bash
+ssh cp 'for d in dashboard-api web; do p=$(kubectl get pod -n iot -l app.kubernetes.io/name=$d -o jsonpath="{.items[0].metadata.name}"); echo "== $d"; kubectl get pod -n iot $p -o jsonpath="started {.status.containerStatuses[0].state.running.startedAt}{\"\n\"}"; kubectl logs -n iot $p -c $d --timestamps | head -n 6; done'
+```
+
+**11/20 실제 결과**:
+
+```txt
+== dashboard-api
+started 2026-11-20T03:02:34Z
+2026-11-20T03:02:37.023316733Z INFO:     Started server process [1]
+2026-11-20T03:02:37.023423040Z INFO:     Waiting for application startup.
+2026-11-20T03:02:37.024144614Z INFO:     Application startup complete.
+2026-11-20T03:02:37.042306111Z INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)
+2026-11-20T03:02:37.380613862Z INFO:     10.244.235.143:46528 - "GET /api/sensors HTTP/1.1" 200 OK
+== web
+started 2026-11-20T03:02:32Z
+2026-11-20T03:02:32.182226025Z /docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+...
+```
+
+| 앱 | 컨테이너 시작 → 포트 열림 | 뜻 |
+| --- | --- | --- |
+| dashboard-api | **약 3초** (34초 → `Uvicorn running` 37.04초) | Python이 FastAPI · boto3를 읽는 시간. 5장 실패 2.5초와 맞는다. 노드가 바쁘면 더 길어질 수 있다 → **startupProbe** |
+| web | **0.2초 안** (entrypoint → `ready for start up`) | 사실상 바로 뜬다 → readiness만 |
+
+**② 옛 Pod로 요청이 언제까지 오나**
+
+옛 Pod의 앱 로그에는 받은 요청과 종료 신호 시각이 둘 다 찍힌다. 지금은 preStop이 없어서 **Terminating이 되는 순간 SIGTERM이 간다**. SIGTERM 뒤에도 요청이 오면, 그 시간만큼 preStop이 필요하다.
+
+```bash
+OLD_API=$(ssh cp 'kubectl get pod -n iot -l app.kubernetes.io/name=dashboard-api -o jsonpath="{.items[0].metadata.name}"')
+OLD_WEB=$(ssh cp 'kubectl get pod -n iot -l app.kubernetes.io/name=web -o jsonpath="{.items[0].metadata.name}"')
+ssh cp "kubectl logs -n iot -f --timestamps $OLD_API" > /tmp/old-api.log 2>&1 &
+ssh cp "kubectl logs -n iot -f --timestamps $OLD_WEB -c web" > /tmp/old-web.log 2>&1 &
+sleep 2; measure term-check
+echo "== api (옛 Pod)"; grep -E 'Shutting down|Finished server|GET /api' /tmp/old-api.log | tail -n 6
+echo "== web (옛 Pod)"; grep -E 'SIGQUIT|SIGTERM|exiting|GET / ' /tmp/old-web.log | tail -n 6
+ssh cp 'p=$(kubectl get pod -n iot -l app.kubernetes.io/name=web -o jsonpath="{.items[0].metadata.name}"); kubectl logs -n iot $p -c web --timestamps | grep -m1 -E "start worker process|ready for start up"'
+```
+
+**11/20 실제 결과** (probe가 없어서 `measure` 자체는 `/api` 실패 8건. 이번에 보는 것은 옛 Pod 로그):
+
+```txt
+== api (옛 Pod)
+2026-11-20T03:15:12.259238308Z INFO:     10.244.235.143:39890 - "GET /api/sensors HTTP/1.1" 200 OK
+2026-11-20T03:15:12.348434857Z INFO:     Shutting down
+2026-11-20T03:15:12.451860597Z INFO:     Finished server process [1]
+== web (옛 Pod)
+2026-11-20T03:15:10.140433731Z 10.244.235.143 - - [20/Nov/2026:03:15:10 +0000] "GET / HTTP/1.1" 200 1043 ...
+2026-11-20T03:15:10.348850454Z 2026/11/20 03:15:10 [notice] 1#1: signal 3 (SIGQUIT) received, shutting down
+2026-11-20T03:15:10.358316815Z 2026/11/20 03:15:10 [notice] 29#29: exiting
+2026-11-20T03:15:10.323118121Z /docker-entrypoint.sh: Configuration complete; ready for start up
+```
+
+| 앱 | 마지막 요청 → 종료 신호 | 종료 신호 → 프로세스 끝 | 뜻 |
+| --- | --- | --- | --- |
+| dashboard-api | 0.09초 **전** (SIGTERM **뒤 요청 없음**) | 0.10초 | Envoy가 SIGTERM과 거의 동시에 옛 Pod를 뺐다. 다음 `/api` 요청(약 0.28초 뒤)은 이미 새 Pod로 갔다 |
+| web | 0.21초 **전** (SIGQUIT **뒤 요청 없음**) | 0.01초 | 같다. nginx도 받던 요청만 끝내고 바로 끝난다 |
+
+- **8건 실패는 새 Pod 쪽**이다. 12:15:12.46 ~ 14.44 = 옛 api가 끝난(12.45) 뒤 새 api가 포트를 열기 전까지 약 2초 → ①의 시작 시간(약 3초) 안에 든다 (새 Pod는 옛 Pod가 끝나기 전에 이미 시작했다). readiness가 막아야 할 실패다.
+- 이 클러스터에서 Envoy 반영은 **probe 간격(약 0.28초)보다 빠르다**. 그래서 4장에서 preStop 없이도 실패 0이었다.
+
+**③ 이 측정으로 정한 값** (`deploy/raw/apps/*.yaml`)
+
+| 값 | 정한 것 | 근거 |
+| --- | --- | --- |
+| api `startupProbe` | 1초마다, 최대 30번 | 시작 약 3초 → 포트를 연 뒤 1초 안에 확인. 느려져도 30초까지는 죽이지 않는다 |
+| api · web readiness | **1초마다**, 3번 실패면 빠짐 | 2초 간격이면 최대 2초를 그냥 기다린다. 1초 간격의 비용은 `/healthz` 초당 1번뿐 |
+| api liveness | `initialDelaySeconds` 없앰, 10초마다 | startupProbe가 시작을 지켜 준다 |
+| api · web preStop | **2초** (처음 계획 5초) | 필요한 시간은 0.3초 안. 요청이 몰릴 때 · Envoy 2대(3.10)에서 반영이 늦어질 때를 위한 여유만 둔다 |
+| grace (3개) | 30초 (worker 45 → 30) | api · web 종료 0.1초 이하. worker는 long poll 상한 20초 + 처리 → 30초 안 (7.3에서 실측 확인) |
+| minReadySeconds | 5 그대로 | 요청 실패와 무관한 "뜨자마자 죽는 Pod" 보호. 교체 시간만 늘린다 |
 
 ---
 
@@ -348,27 +430,27 @@ deployment "sensor-worker" successfully rolled out
 deployment "dashboard-api" successfully rolled out
 deployment "web" successfully rolled out
 NAME            SURGE   UNAVAIL   MINREADY   DEADLINE   GRACE   PRESTOP
-dashboard-api   1       0         5          120        30      map[sleep:map[seconds:5]]
-sensor-worker   1       0         5          120        45      <none>
-web             1       0         5          120        30      map[sleep:map[seconds:5]]
+dashboard-api   1       0         5          120        30      map[sleep:map[seconds:2]]
+sensor-worker   1       0         5          120        30      <none>
+web             1       0         5          120        30      map[sleep:map[seconds:2]]
 ```
 
 readiness 간격도 함께 확인한다:
 
 ```bash
-ssh cp 'for d in dashboard-api web; do printf "%-14s " $d; kubectl get deploy -n iot $d -o jsonpath="{.spec.template.spec.containers[0].lifecycle} readiness={.spec.template.spec.containers[0].readinessProbe.periodSeconds}s{\"\n\"}"; done'
+ssh cp 'for d in dashboard-api web; do printf "%-14s " $d; kubectl get deploy -n iot $d -o jsonpath="{.spec.template.spec.containers[0].lifecycle} startup={.spec.template.spec.containers[0].startupProbe.periodSeconds}s readiness={.spec.template.spec.containers[0].readinessProbe.periodSeconds}s{\"\n\"}"; done'
 ```
 
 **이렇게 보이면 성공**:
 
 ```txt
-dashboard-api  {"preStop":{"sleep":{"seconds":5}}} readiness=2s
-web            {"preStop":{"sleep":{"seconds":5}}} readiness=2s
+dashboard-api  {"preStop":{"sleep":{"seconds":2}}} startup=1s readiness=1s
+web            {"preStop":{"sleep":{"seconds":2}}} startup=s readiness=1s
 ```
 
 - **`kubectl explain`이 `FIELD: sleep`** 을 보여 주면 이 클러스터가 preStop `sleep`을 안다. `field "sleep" does not exist`면 11장.
 - `configured` = 템플릿이 바뀌어 **이 apply 자체가 교체를 한 번 일으켰다**. 이때 내려간 옛 Pod는 preStop이 없던 Pod이므로 **이번 교체는 재지 않는다.** 다음 교체부터가 개선 후다.
-- 5장에서 지운 probe도 이 apply로 돌아왔다 (`readiness=2s`).
+- 5장에서 지운 probe도 이 apply로 돌아왔다 (`readiness=1s`). web의 `startup=s`(빈 값) = web에는 startupProbe를 넣지 않았다.
 
 ### 6.2 다시 재기
 
@@ -400,7 +482,7 @@ probe-loop 끝날 때까지 기다림...
 
 - **`실패 0`** = 교체하는 동안 밖에서 본 요청이 하나도 실패하지 않았다. **3.9 완료 기준.**
 - `0 of 1 updated replicas are available` = 새 Pod가 Ready가 된 뒤 **minReadySeconds 5초**를 기다리는 중.
-- `real`이 ①보다 몇 초 길다 = minReadySeconds 5초 + preStop 5초. 빨리 끝내는 대신 실패를 없앴다.
+- `real`에는 dashboard-api 시작 약 3초 + 시작 확인 1초 안 + minReadySeconds 5초가 들어간다. preStop 2초는 옛 Pod가 내려가는 동안이라 사용자 요청에는 영향이 없다.
 
 한 번 더 돌려 우연이 아닌지 본다:
 
@@ -422,9 +504,9 @@ ssh cp 'kubectl get pods -n iot -l app.kubernetes.io/name=dashboard-api -w'
 | 순서 | 보이는 것 | 설정 |
 | --- | --- | --- |
 | 1 | 새 Pod `Pending` → `Init:0/1` → `PodInitializing` | maxSurge 1 (옛 Pod는 그대로 `1/1 Running`) |
-| 2 | 새 Pod `Running 0/1` → 2초 안에 `1/1` | readiness 2초 |
+| 2 | 새 Pod `Running 0/1` → 약 3초 뒤 `1/1` | startupProbe · readiness 1초 (포트를 연 뒤 1초 안) |
 | 3 | 5초 동안 둘 다 `1/1` | minReadySeconds 5 |
-| 4 | 옛 Pod `Terminating` (5초 넘게 남아 있음) | preStop sleep 5 → SIGTERM → 종료 |
+| 4 | 옛 Pod `Terminating` (약 2초 남아 있음) | preStop sleep 2 → SIGTERM → 0.1초 안에 종료 |
 | 5 | 옛 Pod 사라짐 | |
 
 Ctrl+C로 지켜보기를 멈춘다.
@@ -512,7 +594,7 @@ grep -E '종료 신호|종료$|처리 실패' /tmp/old-worker.log
 2026-11-20 02:21:13,870 INFO __main__: 종료
 ```
 
-- **`종료 신호` → `종료`** 가 둘 다 있다 = SIGTERM을 받고 **지금 기다리던 SQS long poll(최대 20초)을 끝내고, 받은 것을 처리 · 삭제한 뒤** 스스로 끝났다. 위 예는 13초. grace 45초 안이라 강제 종료(SIGKILL)되지 않았다.
+- **`종료 신호` → `종료`** 가 둘 다 있다 = SIGTERM을 받고 **지금 기다리던 SQS long poll(최대 20초)을 끝내고, 받은 것을 처리 · 삭제한 뒤** 스스로 끝났다. 위 예는 13초. 상한은 long poll 20초 + 처리라 grace 30초 안에 끝난다 → 강제 종료(SIGKILL)되지 않는다. **이 시간을 12장에 적는다** (30초에 가까우면 grace를 다시 정한다).
 - 시각이 UTC(앱 로그)라 내 시계보다 9시간 이르다.
 - `종료`가 없으면 grace 안에 못 끝나 **강제로 죽은 것**이다. 그래도 SQS가 30초 뒤 다시 주므로 빠지지는 않는다 (7.2가 0이면 된다). 계속 그러면 같은 메시지가 3번 넘게 돌아 **DLQ로 간다** (3.5 `maxReceiveCount 3`). grace를 넉넉히 두는 이유다.
 
@@ -678,12 +760,12 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | 5장 patch `the server rejected our request ... remove operation does not apply` | 이미 probe가 없음 (5장을 두 번 실행) | 그대로 넘어가도 된다 |
 | 6장 `field "sleep" does not exist` | 클러스터가 preStop sleep을 모름 (1.36에서는 안 생김) | `ssh cp kubectl version`. 대신 `exec: {command: ["sleep","5"]}` (api · web 이미지는 alpine이라 `sleep`이 있다) |
 | 6장 apply 뒤 `Pending` 새 Pod가 안 사라짐 | maxSurge 1개를 띄울 자원 부족 | `kubectl describe pod`의 Events(`Insufficient cpu/memory`). 3.10 전에는 requests가 없어서 드묾 |
-| 6.2 `improved`인데 실패 1~2건 | preStop 5초로도 Envoy 반영이 늦음 · 내 네트워크 | 한 번 더. 계속 나면 실패 시각과 Envoy 로그 `503` 줄 비교, preStop을 8~10초로 늘려 다시 (grace 30초 안) |
+| 6.2 `improved`인데 실패 1~2건 | 실패 시각이 **새 Pod 시작 쪽**이면 readiness · startup 설정, **옛 Pod 종료 쪽**이면 preStop 2초로 Envoy 반영이 모자람 | 5.1 ② 방법으로 옛 Pod 로그를 같이 받아 어느 쪽인지 본다. 종료 쪽이면 preStop을 3~5초로 늘려 다시 (grace 30초 안) |
 | 7.2 `조회된 것이 없다` | `START`·`END` 변수가 비었음, simulator가 안 켜짐, 1시간 지남 | `echo $START $END`, `tail ~/.iot-step3/sim.log` |
 | 7.2 `빠짐` 1 이상 | 그 시간에 simulator가 invalid 시나리오였음, 처리 실패 | `kubectl logs -n iot deploy/sensor-worker \| grep 처리 실패`, DLQ 개수. simulator는 normal로 |
 | 7.2 `구간 2` | simulator를 중간에 다시 켰음 | 빠짐은 구간 안에서만 세므로 괜찮다 |
 | 7.2 큐 `NotVisible` 1 이상 | 아직 처리 중 · 30초 기다림 부족 | 30초 뒤 다시 |
-| 7.3 `종료` 줄이 없음 | grace 안에 못 끝나 SIGKILL | `kubectl get deploy -n iot sensor-worker -o jsonpath='{.spec.template.spec.terminationGracePeriodSeconds}'`가 45인지 |
+| 7.3 `종료` 줄이 없음 | grace 안에 못 끝나 SIGKILL | `kubectl get deploy -n iot sensor-worker -o jsonpath='{.spec.template.spec.terminationGracePeriodSeconds}'`가 30인지. 30초 넘게 걸린다면 `종료 신호` 뒤 로그로 무엇이 오래 걸리는지 보고 grace를 다시 정한다 |
 | 8.1 새 Pod가 `ErrImagePull`에서 안 바뀜 | 정상 (곧 `ImagePullBackOff`) | 기다림 |
 | 8.1 `rollout status`가 3분 넘게 안 끝남 | `progressDeadlineSeconds`가 600 그대로 | 6장 apply가 됐는지 3장의 표 명령으로 `DEADLINE 120` |
 | 8.2 `undo` 뒤에도 이미지가 `no-such-tag` | undo를 두 번 함 (앞의 앞으로 감) | `kubectl apply -f k8s/raw/apps/dashboard-api.yaml` (Git 기준) |
@@ -699,7 +781,8 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | --- | --- | --- |
 | 측정 도구 | `idle` 실패 0 | 3장 |
 | 기준선 | ① 지금 그대로 · ② probe 없음의 실패 수 기록 | 4 · 5장 |
-| 개선 설정 | `1 0 5 120`, grace 30 · 45, preStop `sleep 5`, readiness 2초 | 6.1 |
+| 실측 | api 시작 약 3초, web 0.2초 안, SIGTERM 뒤 요청 없음 | 5.1 |
+| 개선 설정 | `1 0 5 120`, grace 30, preStop `sleep 2`, api startupProbe 1초, readiness 1초 | 6.1 |
 | **api · web 교체** | **`improved` · `improved-2` 실패 0** | 6.2 |
 | **sensor-worker 교체** | **빠진 seq 0**, 큐 · DLQ 0, 옛 worker `종료 신호` → `종료` | 7장 |
 | 롤아웃 실패 | `ProgressDeadlineExceeded` + 실패 0 → `undo` → `diff 종료 코드 0` | 8장 |
@@ -710,8 +793,8 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | 항목 | 시작 (3.8 끝) | 끝 (3.9) |
 | --- | --- | --- |
 | 롤링 전략 | 기본 25% · 25%, minReady 0, deadline 600 | **maxUnavailable 0 · maxSurge 1**, minReady **5**, deadline **120**, history 5 |
-| api · web | readiness 10초, preStop 없음, grace 30 | readiness **2초**, **preStop sleep 5**, grace 30 |
-| sensor-worker | grace 30 | grace **45** |
+| api · web | readiness 10초, preStop 없음, grace 30 | api **startupProbe 1초 · 30번**, readiness **1초**, **preStop sleep 2**, grace 30 |
+| sensor-worker | grace 30 (기본) | grace **30** (적어 둠, 실측 확인) |
 | 측정 도구 | 없음 | `infra/step3/check/probe-loop.sh` · `check-seq.py` |
 | AWS | 변화 없음 | 변화 없음 |
 
@@ -724,6 +807,7 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | 기준선 ① `base-now` 실패 · 교체 시간 | |
 | (선택) `base-now-fast` 실패 (0.05초 간격) | |
 | 기준선 ② `base-noprobe` 실패 · 교체 시간 | |
+| 실측: api · web 시작 시간 / 마지막 요청 → 종료 신호 | api 약 3초 · web 0.2초 안 / api 0.09초 전 · web 0.21초 전 (11/20) |
 | 개선 후 `improved` · `improved-2` 실패 · 교체 시간 | |
 | sensor-worker: 건수 · 빠진 seq · `종료 신호`→`종료` 걸린 시간 | |
 | 실패 롤아웃: `rollout status` 실패까지 시간 · 요청 실패 | |

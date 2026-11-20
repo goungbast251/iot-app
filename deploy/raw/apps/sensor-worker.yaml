@@ -29,7 +29,7 @@ spec:
         app.kubernetes.io/name: sensor-worker
         app.kubernetes.io/part-of: iot
     spec:
-      terminationGracePeriodSeconds: 45   # step3.9: SIGTERM 뒤 long poll(최대 20초) + 받은 묶음 처리 · 삭제까지 기다린다. 기본 30초보다 넉넉히
+      terminationGracePeriodSeconds: 30   # step3.9: SIGTERM 뒤 long poll(SQS_WAIT_SECONDS 최대 20초) + 받은 묶음 처리 · 삭제. 상한 20초+ → 기본 30초로 충분 (7장에서 실측 확인)
       securityContext:
         runAsNonRoot: true              # 이미지의 USER 10001(숫자)로 확인. root면 컨테이너를 만들지 않는다
         seccompProfile:

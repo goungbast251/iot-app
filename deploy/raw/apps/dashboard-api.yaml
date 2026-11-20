@@ -1,5 +1,5 @@
 # step3.6 dashboard-api: DynamoDB 읽기 전용 REST API (/api/*), /healthz
-#   step3.9: 무중단 롤링 (strategy · minReadySeconds · progressDeadlineSeconds · readiness 2초 · preStop sleep 5)
+#   step3.9: 무중단 롤링 (strategy · minReadySeconds · progressDeadlineSeconds · startupProbe · readiness 1초 · preStop sleep 2, 11/20 실측)
 #   자격 증명은 Secret aws-dashboard-api (IAM 사용자 iot-step3-dashboard-api, 쓰기 권한 없음)
 apiVersion: apps/v1
 kind: Deployment
@@ -29,7 +29,7 @@ spec:
         app.kubernetes.io/name: dashboard-api
         app.kubernetes.io/part-of: iot
     spec:
-      terminationGracePeriodSeconds: 30   # step3.9: preStop 5초 + 요청 마무리. 기본값 30을 그대로 적어 둔다
+      terminationGracePeriodSeconds: 30   # step3.9: preStop 2초 + 요청 마무리(실측 0.1초). 기본값 30을 그대로 적어 둔다
       securityContext:
         runAsNonRoot: true
         seccompProfile:
@@ -69,26 +69,37 @@ spec:
             - secretRef:
                 name: aws-dashboard-api
           # readiness는 /healthz 그대로 (DynamoDB를 넣지 않는다, 11/18 결정)
-          # step3.9: 2초마다 확인 → 새 Pod는 뜨자마자(최대 2초) 요청을 받고, 고장 난 Pod는 4초 안에 빠진다
+          # step3.9 (11/20 실측): 컨테이너 시작 → uvicorn이 포트를 열기까지 약 3초.
+          #   startupProbe가 1초마다 확인 → 포트를 연 뒤 1초 안에 시작 확인. 최대 30초까지 기다린다(노드가 바빠 느려져도 죽이지 않음).
+          #   통과하기 전에는 readiness · liveness가 돌지 않는다 → initialDelaySeconds로 추측하지 않는다
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 1
+            failureThreshold: 30
+            timeoutSeconds: 1
+          # 시작 뒤: 1초마다, 3번 연속 실패(3초)면 Endpoint에서 빠진다
           readinessProbe:
             httpGet:
               path: /healthz
               port: http
-            periodSeconds: 2
-            failureThreshold: 2
+            periodSeconds: 1
+            failureThreshold: 3
             timeoutSeconds: 1
-          # step3.9: 종료 전에 5초 기다린다. 그동안 Endpoint에서 빠진 것이 Envoy까지 전해져 새 요청이 안 온다.
-          #   그 뒤 SIGTERM → 받던 요청만 마치고 끝난다. sleep 동작은 kubelet이 하므로 이미지에 sleep 명령이 없어도 된다
+          # step3.9 (11/20 실측): preStop 없이도 SIGTERM 뒤 옛 Pod로 온 요청이 없었다 (마지막 요청 → SIGTERM 0.09초, probe 간격 약 0.28초 안).
+          #   Envoy 반영이 그 정도로 빠르므로 5초는 과하다. 부하 · Envoy 2대(3.10)에서 반영이 늦어질 때를 위한 여유로 2초만 둔다.
+          #   sleep 동작은 kubelet이 하므로 이미지에 sleep 명령이 없어도 된다
           lifecycle:
             preStop:
               sleep:
-                seconds: 5
+                seconds: 2
+          # startupProbe가 시작을 확인한 뒤에만 돈다 → initialDelaySeconds 필요 없음
           livenessProbe:
             httpGet:
               path: /healthz
               port: http
-            initialDelaySeconds: 10
-            periodSeconds: 20
+            periodSeconds: 10
             failureThreshold: 3
           securityContext:
             allowPrivilegeEscalation: false
