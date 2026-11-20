@@ -176,8 +176,9 @@ REVISION: 1
 deployment.apps/envoy-gateway condition met
 NAME   NAMESPACE              REVISION   UPDATED   STATUS     CHART                 APP VERSION
 eg     envoy-gateway-system   1          ...       deployed   gateway-helm-v1.10.0  v1.10.0
-NAME                             READY   STATUS    RESTARTS   AGE   IP            NODE
-envoy-gateway-xxxxxxxxxx-xxxxx   1/1     Running   0          40s   10.244.x.x    worker1
+NAME                              READY   STATUS      RESTARTS   AGE   IP            NODE
+eg-gateway-helm-certgen-xxxxx     0/1     Completed   0          14s   10.244.x.x    worker2
+envoy-gateway-xxxxxxxxx-xxxxx     1/1     Running     0          3s    10.244.x.x    worker2
 10
 v1.6.1 experimental
 ```
@@ -185,6 +186,7 @@ v1.6.1 experimental
 | 보이는 것 | 뜻 |
 | --- | --- |
 | **`STATUS: deployed`**, `gateway-helm-v1.10.0` | Helm release `eg`. 이후 버전 올리기 · 지우기는 `helm upgrade` · `helm uninstall`로 |
+| `eg-gateway-helm-certgen-...` **`Completed`** | 설치 때 한 번 도는 Job. 컨트롤러 ↔ Envoy 사이 TLS 인증서를 만들고 끝난다 |
 | **`envoy-gateway` `1/1 Running`** | 컨트롤러만 떴다. 아직 Envoy(데이터 경로) Pod는 없다 (Gateway를 만들 때 생긴다) |
 | CRD **10개**, **`v1.6.1 experimental`** | 차트가 Gateway API CRD를 함께 깔았다 (Gateway · HTTPRoute · GRPCRoute · TCPRoute ...). 실험용 `x-k8s.io` 3개와 Envoy Gateway 전용 `gateway.envoyproxy.io`는 따로 센다 |
 
@@ -214,7 +216,7 @@ gateway.gateway.networking.k8s.io/iot-gw condition met
 NAME   CONTROLLER                                      ACCEPTED   AGE
 eg     gateway.envoyproxy.io/gatewayclass-controller   True       20s
 NAME     CLASS   ADDRESS                                  PROGRAMMED   AGE
-iot-gw   eg      192.168.56.10,192.168.56.11,...          True         20s
+iot-gw   eg      192.168.56.10   True         20s
 NAME                            READY   UP-TO-DATE   AVAILABLE
 deployment.apps/envoy-gateway   1/1     1            1
 deployment.apps/envoy-iot-gw    1/1     1            1
@@ -229,7 +231,7 @@ service/envoy-iot-gw       NodePort    10.x.x.x       <none>        80:30080/TCP
 | 보이는 것 | 뜻 |
 | --- | --- |
 | GatewayClass **`ACCEPTED True`** | Envoy Gateway 컨트롤러가 `eg`를 맡았다 |
-| Gateway **`PROGRAMMED True`** | Envoy가 리스너 설정을 받았다. ADDRESS는 노드 사설 IP들 (NodePort라서) |
+| Gateway **`PROGRAMMED True`** | Envoy가 리스너 설정을 받았다. ADDRESS는 노드 사설 IP (NodePort라서. 실제로는 `192.168.56.10` 하나) |
 | **`deployment.apps/envoy-iot-gw`**, Pod **`2/2`** | Gateway 하나에 Envoy Deployment 하나. 컨테이너 2개 = `envoy` + `shutdown-manager`(종료 때 연결을 정리) |
 | **`80:30080/TCP`** | EnvoyProxy patch대로 NodePort가 **30080**으로 고정됐다 |
 
@@ -368,7 +370,19 @@ ssh cp 'kubectl get svc -n envoy-gateway-system envoy-iot-gw -o jsonpath="{.spec
 for n in cp worker1 worker2; do ip=$(ssh -G $n | awk '/^hostname /{print $2}'); printf '%-8s ' $n; curl -s -o /dev/null -m 5 -w '%{http_code}\n' "http://$ip:30080/api/thresholds"; done
 ```
 
-**이렇게 보이면 성공**: `Cluster`, 세 줄 모두 **`200`**.
+**이렇게 보이면 성공**:
+
+```txt
+gatewayclass.gateway.networking.k8s.io/eg unchanged
+envoyproxy.gateway.envoyproxy.io/iot-proxy configured
+gateway.gateway.networking.k8s.io/iot-gw unchanged
+Cluster
+cp       200
+worker1  200
+worker2  200
+```
+
+- **`iot-proxy configured`** = 8장 patch로 바뀐 EnvoyProxy만 Git 값으로 돌아왔다. 세 줄 모두 **`200`**.
 
 내부용 주소가 밖으로 안 나가는지:
 
@@ -377,7 +391,18 @@ curl -s "$GW/healthz" | head -c 60; echo
 ssh cp 'kubectl exec -n iot deploy/web -- wget -qO- http://dashboard-api:8000/healthz'; echo
 ```
 
-**이렇게 보이면 성공**: 밖에서 `/healthz`는 **web의 화면 HTML**(`<!doctype html>...`)이 온다 = dashboard-api로 가지 않는다. 클러스터 안에서는 dashboard-api `/healthz`가 그대로 응답한다 (probe는 안에서만 쓴다).
+**이렇게 보이면 성공**:
+
+```txt
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset=
+Defaulted container "web" out of: web, render-nginx-conf (init)
+{"status":"ok"}
+```
+
+밖에서 `/healthz`는 **web의 화면 HTML**(`<!doctype html>...`)이 온다 = dashboard-api로 가지 않는다. 클러스터 안에서는 dashboard-api `/healthz`가 그대로 응답한다 (probe는 안에서만 쓴다). `Defaulted container "web"` 줄은 init container가 있어서 kubectl이 알려 주는 안내다.
 
 ---
 
