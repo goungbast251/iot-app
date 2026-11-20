@@ -1121,13 +1121,39 @@ envoy-gateway-fcd656f6-hhjkd     1/1     Terminating   4s      10.244.189.121   
 - **고침**: `envoy-gateway-values.yaml`에 `matchLabelKeys: [pod-template-hash]`를 넣었다. 다시 적용하면 Pod 모양이 바뀌어 한 번 더 롤링되고, 이번에는 새 Pod끼리만 세어 노드마다 1개씩 놓인다:
 
 ```bash
-git pull && scp infra/step3/node/envoy-gateway-values.yaml cp:k8s/
-ssh cp 'helm upgrade eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system -f k8s/envoy-gateway-values.yaml >/dev/null
+cd ~/iot-cloud/iot-app && git pull
+grep -c matchLabelKeys infra/step3/node/envoy-gateway-values.yaml                 # ① WSL 파일
+scp infra/step3/node/envoy-gateway-values.yaml cp:k8s/
+ssh cp 'grep -c matchLabelKeys k8s/envoy-gateway-values.yaml                      # ② cp로 간 파일
+        helm upgrade eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system -f k8s/envoy-gateway-values.yaml 2>&1 | grep -E "REVISION|STATUS|Error"
+        helm get values eg -n envoy-gateway-system | grep -c matchLabelKeys        # ③ Helm에 들어간 값
         kubectl rollout status deploy/envoy-gateway -n envoy-gateway-system --timeout=3m
         sleep 5; kubectl get pods -n envoy-gateway-system -l control-plane=envoy-gateway -o wide'
 ```
 
-**이렇게 보이면 성공**: `successfully rolled out` 뒤 컨트롤러 2개가 **worker1 · worker2에 하나씩** (`Terminating` 줄은 잠시 보일 수 있다).
+**이렇게 보이면 성공**:
+
+```txt
+1
+1
+STATUS: deployed
+REVISION: 3
+1
+deployment "envoy-gateway" successfully rolled out
+NAME                             READY   STATUS    ...   NODE
+envoy-gateway-yyyyyyyyyy-aaaaa   1/1     Running   ...   worker1
+envoy-gateway-yyyyyyyyyy-bbbbb   1/1     Running   ...   worker2
+```
+
+| 어디서 멈췄나 | 뜻 |
+| --- | --- |
+| ① `0` | WSL 파일이 옛것이다. `git pull` 출력에 오류가 없었는지, `git log --oneline -1 -- infra/step3/node/envoy-gateway-values.yaml`이 `a62c795`인지 |
+| ② `0` | `scp`가 안 됐다 (경로 · 연결) |
+| `Error: UPGRADE FAILED ...` | Helm이 거절했다. 그 줄을 보낸다 |
+| ③ `0` | upgrade가 실행되지 않았다 |
+| Pod 이름 가운데(`5465c7cc8d`)가 그대로 | Pod 모양이 안 바뀌어 다시 뜨지 않았다 = 값이 적용되지 않았다 |
+
+- 처음 고침 상자는 `helm upgrade` 출력을 `>/dev/null`로 버려서, 적용이 안 됐어도 알 수 없었다. 위 상자는 단계마다 숫자를 찍는다.
 
 #### 9.4.3 다시 재기: 두 번
 
