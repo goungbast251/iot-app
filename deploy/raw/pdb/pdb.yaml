@@ -1,0 +1,42 @@
+# step3.10 PodDisruptionBudget: 자발적 중단(drain · 노드 점검)에서 앱마다 최소 1개는 Ready로 남긴다
+#   drain은 eviction API를 쓰고, eviction은 이 예산을 넘으면 거절된다 → drain이 기다렸다가 다시 시도한다
+#   (Pod가 죽거나 노드가 꺼지는 "비자발적 중단"은 막지 못한다. 그건 replicas 2 + 분산 배치가 맡는다)
+#   Envoy의 PDB는 EnvoyProxy(gateway.yaml)의 envoyPDB로 Envoy Gateway가 만든다
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: dashboard-api
+  namespace: iot
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: dashboard-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  namespace: iot
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sensor-worker
+  namespace: iot
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sensor-worker

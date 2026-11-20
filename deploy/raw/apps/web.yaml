@@ -39,7 +39,7 @@ metadata:
     app.kubernetes.io/name: web
     app.kubernetes.io/part-of: iot
 spec:
-  replicas: 1
+  replicas: 2                         # step3.10: 노드 하나를 점검(drain)해도 하나는 남게
   # step3.9 무중단 롤링: 새 Pod가 Ready가 되고 minReadySeconds를 버틴 뒤에야 옛 Pod를 내린다
   strategy:
     type: RollingUpdate
@@ -59,6 +59,16 @@ spec:
         app.kubernetes.io/part-of: iot
     spec:
       terminationGracePeriodSeconds: 30   # step3.9: preStop 2초 + 요청 마무리(실측 0.01초). 기본값 30을 그대로 적어 둔다
+      # step3.10: 2개를 worker1 · worker2에 하나씩. 같은 노드에 몰리면 그 노드 점검 때 둘 다 내려간다
+      topologySpreadConstraints:
+        - topologyKey: kubernetes.io/hostname
+          maxSkew: 1                       # 노드 간 개수 차이 1까지
+          whenUnsatisfiable: DoNotSchedule # 어기게 되면 띄우지 않는다 (ScheduleAnyway는 몰릴 수 있다)
+          nodeTaintsPolicy: Honor          # taint가 있는 노드(cp, 점검 중 cordon된 노드)는 개수 계산에서 뺀다
+          matchLabelKeys: [pod-template-hash]  # 롤링 중 옛 ReplicaSet Pod와 섞어 세지 않는다
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: web
       securityContext:
         runAsNonRoot: true              # 이미지의 USER 101
         seccompProfile:
@@ -67,6 +77,14 @@ spec:
         # Pod의 /etc/resolv.conf 첫 nameserver(클러스터 DNS, 보통 10.96.0.10)를 템플릿에 넣어 emptyDir에 쓴다
         - name: render-nginx-conf
           image: goungbast251/iot-web:step2.4
+          # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
+          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 16Mi
           command:
             - sh
             - -c
@@ -89,6 +107,14 @@ spec:
       containers:
         - name: web
           image: goungbast251/iot-web:step2.4
+          # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
+          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 32Mi
           ports:
             - name: http
               containerPort: 8080

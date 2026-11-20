@@ -10,7 +10,7 @@ metadata:
     app.kubernetes.io/name: sensor-worker
     app.kubernetes.io/part-of: iot
 spec:
-  replicas: 1
+  replicas: 2                         # step3.10: 노드 하나를 점검(drain)해도 하나는 남게
   # step3.9 무중단 롤링: 새 Pod가 Ready가 되고 minReadySeconds를 버틴 뒤에야 옛 Pod를 내린다
   strategy:
     type: RollingUpdate
@@ -30,6 +30,16 @@ spec:
         app.kubernetes.io/part-of: iot
     spec:
       terminationGracePeriodSeconds: 30   # step3.9: SIGTERM 뒤 long poll(SQS_WAIT_SECONDS 최대 20초) + 받은 묶음 처리 · 삭제. 상한 20초+ → 기본 30초로 충분 (7장에서 실측 확인)
+      # step3.10: 2개를 worker1 · worker2에 하나씩. 같은 노드에 몰리면 그 노드 점검 때 둘 다 내려간다
+      topologySpreadConstraints:
+        - topologyKey: kubernetes.io/hostname
+          maxSkew: 1                       # 노드 간 개수 차이 1까지
+          whenUnsatisfiable: DoNotSchedule # 어기게 되면 띄우지 않는다 (ScheduleAnyway는 몰릴 수 있다)
+          nodeTaintsPolicy: Honor          # taint가 있는 노드(cp, 점검 중 cordon된 노드)는 개수 계산에서 뺀다
+          matchLabelKeys: [pod-template-hash]  # 롤링 중 옛 ReplicaSet Pod와 섞어 세지 않는다
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: sensor-worker
       securityContext:
         runAsNonRoot: true              # 이미지의 USER 10001(숫자)로 확인. root면 컨테이너를 만들지 않는다
         seccompProfile:
@@ -39,6 +49,14 @@ spec:
         #   키 · 권한 · 리전 · 테이블 이름이 틀리면 여기서 멈춘다 (Init:Error → Init:CrashLoopBackOff, 앱은 뜨지 않음)
         - name: check-dynamodb
           image: goungbast251/iot-sensor-worker:step2.4
+          # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
+          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          resources:
+            requests:
+              cpu: 50m
+              memory: 160Mi
+            limits:
+              memory: 160Mi
           command:
             - python
             - -c
@@ -61,6 +79,14 @@ spec:
       containers:
         - name: sensor-worker
           image: goungbast251/iot-sensor-worker:step2.4
+          # step3.10: CPU는 request만(limit 없음 → 스로틀 없음), 메모리는 request = limit (넘으면 이 컨테이너만 OOM, 노드는 지킴)
+          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다
+          resources:
+            requests:
+              cpu: 30m
+              memory: 160Mi
+            limits:
+              memory: 160Mi
           ports:
             - name: http
               containerPort: 8081

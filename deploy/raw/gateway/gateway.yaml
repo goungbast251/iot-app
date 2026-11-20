@@ -1,4 +1,5 @@
 # step3.8 밖에서 들어오는 입구: Envoy Gateway(v1.10.0) + Gateway API
+#   step3.10: Envoy replicas 2 + 분산 배치 + resources + envoyPDB
 #   GatewayClass eg   : "Envoy Gateway가 처리한다" (클러스터 전체에 하나)
 #   EnvoyProxy        : Envoy Gateway가 만들 Envoy Pod · Service 모양 (NodePort 30080 고정)
 #   Gateway iot-gw    : 입구 하나 = HTTP 80 리스너. 이 Gateway를 만들면 Envoy Deployment · Service가 생긴다
@@ -25,7 +26,30 @@ spec:
     kubernetes:
       envoyDeployment:
         name: envoy-iot-gw        # 이름을 고정 (기본은 해시가 붙은 긴 이름) → 명령에서 바로 쓴다
-        replicas: 1               # 3.10에서 2로
+        replicas: 2               # step3.10: 입구도 노드 하나를 점검해도 하나는 남게
+        pod:
+          # step3.10: Envoy 2개를 worker1 · worker2에 하나씩 (앱과 같은 규칙)
+          topologySpreadConstraints:
+            - topologyKey: kubernetes.io/hostname
+              maxSkew: 1
+              whenUnsatisfiable: DoNotSchedule
+              nodeTaintsPolicy: Honor
+              matchLabelKeys: [pod-template-hash]
+              labelSelector:
+                matchLabels:
+                  gateway.envoyproxy.io/owning-gateway-name: iot-gw
+        container:
+          # step3.10: 기본값 requests cpu 100m · memory 512Mi는 이 클러스터에 과하다 (2개면 1GiB).
+          #   11/20 실측 전 시작값. 4장 top-sample.sh 결과로 고친다. 메모리 request = limit
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 256Mi
+      # step3.10: Envoy PDB. 노드 점검 때 Envoy가 최소 1개는 남는다 (Envoy Gateway가 PDB를 만든다)
+      envoyPDB:
+        minAvailable: 1
       envoyService:
         name: envoy-iot-gw
         type: NodePort            # AWS LoadBalancer는 step3에서 쓰지 않는다 (step4 EKS에서 NLB/ALB)
