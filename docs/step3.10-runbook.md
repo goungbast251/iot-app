@@ -157,6 +157,7 @@ topologySpreadConstraints:
 
 ```bash
 cd ~/iot-cloud/iot-app
+# 공인 IP는 클러스터를 켤 때마다 바뀐다 → start-cluster.sh 뒤에는 이 줄을 꼭 다시 실행한다
 GW="http://$(ssh -G worker1 | awk '/^hostname /{print $2}'):30080"; echo "$GW"
 
 # 앱 · Envoy Pod가 어느 노드에 있는지
@@ -170,6 +171,9 @@ maint() {
   bash infra/step3/check/probe-loop.sh -d 900 -l "$1" -u "$GW" > "/tmp/probe-$1.log" 2>&1 &
   local p=$!
   sleep 5
+  if ! kill -0 "$p" 2>/dev/null; then   # probe-loop가 시작하지 못했으면 drain하지 않는다 (GW 주소 확인)
+    echo "probe-loop 시작 실패 → 점검하지 않음:"; cat "/tmp/probe-$1.log"; return 1
+  fi
   for n in worker1 worker2; do
     echo "== drain $n  $(date +%T)"
     ssh cp "time kubectl drain $n --ignore-daemonsets --delete-emptydir-data --timeout=5m 2>&1 | grep -E 'cordoned|evicting|evicted|Cannot evict|drained|error'"
@@ -889,19 +893,22 @@ sensor-worker-6c548d6b5f-jzjhv   worker2   true
 
 ```bash
 cd ~/iot-cloud/iot-app && git pull && bash infra/step3/ec2/start-cluster.sh
-# (3.1의 상자를 여기서 다시 붙여 넣는다)
+# (3.1의 상자를 여기서 다시 붙여 넣는다: 같은 터미널이어도 GW가 옛 IP라 꼭 다시)
+curl -s -o /dev/null -m 3 -w "$GW → %{http_code}\n" "$GW/api/sensors"
 ssh cp 'kubectl get nodes; kubectl get pdb -A'
 rebalance
 ```
 
-**이렇게 보이면 성공**: 노드 3대 `Ready`, PDB 5줄(9.1과 같음), `where` 결과가 **노드마다 1개씩**.
+**이렇게 보이면 성공**: `http://<새 worker1 IP>:30080 → 200`, 노드 3대 `Ready`, PDB 5줄(9.1과 같음), `where` 결과가 **노드마다 1개씩**.
+
+> **공인 IP는 클러스터를 켤 때마다 바뀐다.** 이전 터미널의 `GW`(예: `43.203.233.250`)를 그대로 쓰면 `probe-loop`가 시작하지 못하고(`시작 실패 ... → 000`), 요청을 하나도 안 보낸 채 점검만 돈다. 그러면 `(실패 없음)`이 나와도 아무것도 잰 것이 아니다. 3.1의 `maint`는 이제 이 경우 점검을 시작하지 않고 멈춘다.
 
 이어서 컨트롤러 감시 함수 두 개를 만든다:
 
 ```bash
 # 1초마다 컨트롤러 Pod의 Ready를 기록 (cp에서 돈다). $1 = 이름표
 ctlwatch() {
-  ssh cp 'while :; do echo "$(date +%T.%3N) $(kubectl get pods -n envoy-gateway-system -l control-plane=envoy-gateway -o jsonpath="{range .items[*]}{.metadata.name}={.status.containerStatuses[0].ready} {end}")"; sleep 1; done' > "/tmp/ctl-$1.log" 2>&1 &
+  ssh cp 'while :; do echo "$(TZ=Asia/Seoul date +%T.%3N) $(kubectl get pods -n envoy-gateway-system -l control-plane=envoy-gateway -o jsonpath="{range .items[*]}{.metadata.name}={.status.containerStatuses[0].ready} {end}")"; sleep 1; done' > "/tmp/ctl-$1.log" 2>&1 &
   CTLW=$!
 }
 # 기록을 멈추고, 컨트롤러 Ready가 0개였던 시각과 실패 시각을 나란히 보여 준다
@@ -916,29 +923,31 @@ ctlreport() {
 
 아무 출력이 없으면 성공 (함수만 만들었다).
 
-- `ctlwatch`는 cp의 시계로, `probe-loop`는 WSL의 시계로 시각을 적는다. 둘 다 NTP로 맞춰져 있어 1초 안쪽으로 같다.
+- `ctlwatch`는 cp의 시계로, `probe-loop`는 WSL의 시계로 시각을 적는다. 둘 다 NTP로 맞춰져 있어 1초 안쪽으로 같다. cp의 시간대는 UTC라서 `TZ=Asia/Seoul`로 한국 시각에 맞춘다 (빼면 9시간 차이 난다).
 - `control-plane=envoy-gateway`는 컨트롤러 Pod 라벨이다. 9.4.2 첫 명령에서 확인한다.
 
 #### 9.4.1 재현: 컨트롤러 1개 그대로 점검하며 기록
 
+> **11/20 첫 시도(`pdb-repro`)는 측정이 안 됐다.** `maint` 끝에 `-bash: kill: (29644) - No such process`가 나오고 `probe-loop 결과`가 없었다 = `probe-loop`가 시작하지 못했다. 클러스터를 다시 켜 공인 IP가 바뀌었는데 `GW`가 옛 주소였을 가능성이 크다. 컨트롤러 기록은 남았다: Ready 0개였던 시각은 **19:50:38 ~ 19:50:41**(worker1 drain), **19:51:35 ~ 19:51:38**(worker2 drain), 각각 **약 3 ~ 4초**. (그때는 `TZ`가 없어 UTC `10:50:38`로 찍혔다.) 아래는 `GW`를 다시 만든 뒤 이름표 `pdb-repro2`로 다시 잰다.
+
 ```bash
-ctlwatch pdb-repro
-maint pdb-repro
-ctlreport pdb-repro
+ctlwatch pdb-repro2
+maint pdb-repro2
+ctlreport pdb-repro2
 ```
 
 **이렇게 보이면 성공** (가설이 맞는 경우, 시각 · 건수는 다르다):
 
 ```txt
 ...
-== probe-loop 결과 (pdb-repro) ==
+== probe-loop 결과 (pdb-repro2) ==
 ...
 /api/sensors  요청 4xx · 실패 0
 /             요청 4xx · 실패 x
 ...
-== 컨트롤러 Ready 0개였던 시각 (pdb-repro)
+== 컨트롤러 Ready 0개였던 시각 (pdb-repro2)
 20:05:12.104 20:05:13.381 20:05:14.655 ... 20:06:21.020 20:06:22.311 ...
-== 실패 시각 (pdb-repro)
+== 실패 시각 (pdb-repro2)
 20:05:15.786  실패  /  000
 ...
 ```
@@ -948,6 +957,7 @@ ctlreport pdb-repro
 | 컨트롤러 Ready 0개인 시각이 **drain마다 한 덩어리** | 컨트롤러가 1개뿐이라 그 노드를 비우면 새 컨트롤러가 뜰 때까지 아무도 없다 |
 | **실패 시각이 그 덩어리 안** | 가설을 뒷받침한다 → 9.4.2 |
 | 실패가 **덩어리 밖**에도 있다 | 컨트롤러와 상관없는 원인이 있다. 결과를 보내 준다 (9.4.2로 가지 않는다) |
+| `-bash: kill: (...) - No such process` 뒤 `probe-loop 결과` 줄이 없고 `(실패 없음)` | **측정이 안 됐다.** `probe-loop`가 처음부터 시작하지 못했다 (대개 옛 `GW`). `head -3 /tmp/probe-<이름표>.log`로 `시작 실패` 확인 → 9.4.0의 `GW` 줄부터 다시 |
 | 실패 0건 | 실패가 드물어 이번에는 안 났을 수 있다. 한 번 더 `maint`를 돌리거나 그대로 9.4.2로 간다 (9.4.3에서 두 번 잰다) |
 
 ```bash
@@ -1056,7 +1066,7 @@ grep -E 'pdb-' ~/.iot-step3/probe-summary.txt
 == 실패 시각 (pdb-ha1)
 (실패 없음)
 ...
-2026-11-2x xx:xx:xx pdb-repro  요청 8xx  실패 x
+2026-11-2x xx:xx:xx pdb-repro2  요청 8xx  실패 x
 2026-11-2x xx:xx:xx pdb-ha1  요청 8xx  실패 0
 2026-11-2x xx:xx:xx pdb-ha2  요청 8xx  실패 0
 ```
@@ -1171,7 +1181,7 @@ SQS 메시지       본 큐 0 · DLQ 0
 | `rolling-r2` 실패 · 교체 시간 | 582건 중 0건, 19.9초 (3.9의 1개씩은 11.0 ~ 11.5초) |
 | `maint-nopdb` 실패 · 어느 drain | 682건 중 14건, 모두 worker2 drain (`503` ×6 → `000` ×8, 약 21초). worker1 drain은 0건 |
 | `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | 840건 중 **4건, 모두 `/`(web)** (`000` ×3, `503` ×1, 두 drain에서 2건씩). `/api` 0건. worker2 drain 28.7초 (PDB 대기). 빠진 seq 0 (204건), 큐 · DLQ 0. **완료 기준 미달 → 9.4** |
-| 9.4.1 `pdb-repro` (컨트롤러 1개) 실패 · 컨트롤러 Ready 0개 구간 | |
+| 9.4.1 `pdb-repro2` (컨트롤러 1개) 실패 · 컨트롤러 Ready 0개 구간 | |
 | 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | |
 | 9.4.3 `pdb-ha1` · `pdb-ha2` (컨트롤러 2개) 실패 | |
 
