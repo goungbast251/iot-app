@@ -233,6 +233,22 @@ probe-loop 끝날 때까지 기다림...
 
 > **실패가 0이 나와도 된다.** Envoy가 목록을 빨리 받은 경우다. 기준선은 "실패할 수 있다"를 보는 것이므로 0이면 한 번 더 (`measure base-now-2`). 두 번 다 0이면 그대로 기록하고 넘어간다.
 
+### 4.1 (선택) 더 촘촘히 재 보기
+
+두 번 다 0이면 간격을 **0.05초**로 줄여 한 번 더 잰다. 실패가 나는 틈은 수십~수백 ms라, 기본 0.2초 간격(경로마다 약 0.4초에 한 번)으로는 지나칠 수 있다.
+
+```bash
+bash infra/step3/check/probe-loop.sh -d 60 -i 0.05 -l base-now-fast -u "$GW" > /tmp/probe-fast.log 2>&1 & P=$!
+sleep 5; ssh cp 'kubectl rollout restart -n iot deploy/dashboard-api deploy/web && kubectl rollout status -n iot deploy/dashboard-api && kubectl rollout status -n iot deploy/web'
+wait $P; grep '실패  ' /tmp/probe-fast.log | head -n 20; sed -n '/== probe-loop 결과/,$p' /tmp/probe-fast.log
+```
+
+**이렇게 보이면 성공**: 요청 수가 4장의 약 3배(합계 2000건 안팎)로 늘고, 실패가 있으면 시각 · 코드가 나온다.
+
+- 실패가 나오면 = preStop 없이 옛 Pod가 내려갈 때 **짧은 틈이 실제로 있다**. 6장에서 같은 간격으로 다시 재 비교한다 (`-l improved-fast`).
+- 이렇게 해도 0이면 = **이 클러스터에서는 preStop이 없어도 실패가 드물다**가 결과다. 6장 개선 효과는 5장(probe 없음)과 비교해서 보여 준다.
+- 요청이 늘어 dashboard-api가 DynamoDB를 60초에 약 1000번 읽는다. 요금은 여전히 1원도 안 된다.
+
 ---
 
 ## 5. 기준선 ② probe 없음
@@ -700,6 +716,7 @@ SQS 메시지        본 큐 0 · DLQ 0   (본 큐가 늘면 누군가 아직 �
 | 실행 날짜 | |
 | `idle` 요청 · 실패 | |
 | 기준선 ① `base-now` 실패 · 교체 시간 | |
+| (선택) `base-now-fast` 실패 (0.05초 간격) | |
 | 기준선 ② `base-noprobe` 실패 · 교체 시간 | |
 | 개선 후 `improved` · `improved-2` 실패 · 교체 시간 | |
 | sensor-worker: 건수 · 빠진 seq · `종료 신호`→`종료` 걸린 시간 | |
