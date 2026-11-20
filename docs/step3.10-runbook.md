@@ -1435,6 +1435,20 @@ pods.log
 - web만 드문 실패는 지금까지 `/` 요청 기준 **약 1,350건 중 2건**(`pdb-ha1` 453 · `pdb-ha2` 456 · `pdb-ha3` 484)이다. 원인을 보려면 실패가 나는 회차가 필요하다 → `pdb-ha4`, `pdb-ha5`.
 - `envoy-why.py`에 **로그에서 찾은 이번 요청 / 보낸 요청** 줄을 추가했다 (`git pull`). 100%에 가까워야 "실패 0"이나 "로그에 없음"을 믿을 수 있다. 이미 모은 `pdb-ha3`도 다시 돌려 확인할 수 있다: `python3 infra/step3/check/envoy-why.py pdb-ha3`.
 
+**다음 회차: `pdb-ha4`** (컨트롤러가 노드마다 1개가 된 뒤, 9.4.2 고침 결과)
+
+```bash
+cd ~/iot-cloud/iot-app && git pull        # envoy-why.py 수집률 줄
+rebalance
+evwatch pdb-ha4; ctlwatch pdb-ha4; maint pdb-ha4; ctlreport pdb-ha4; evstop pdb-ha4
+python3 infra/step3/check/envoy-why.py pdb-ha4
+```
+
+**이렇게 보이면 성공**: `rebalance` 뒤 앱 3개 · Envoy가 노드마다 1개씩, 끝에 `== probe-loop 결과 (pdb-ha4) ==` · `컨트롤러 Ready 0개였던 시각` · `로그에서 찾은 이번 요청 ... (100% 가까이)` · `envoy-why` 결과가 모두 나온다.
+
+- 실패가 있으면: `envoy-why` 결과 화면을 노션에 넣고 9.4.5.4로 판정한다.
+- 실패가 0건이면: 같은 상자를 이름표만 `pdb-ha5`로 바꿔 한 번 더 돌린다 (마지막 회차).
+
 #### 9.4.5.4 판정
 
 | `envoy-why` 결과 | 뜻 | 다음에 볼 곳 |
