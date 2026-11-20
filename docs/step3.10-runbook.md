@@ -893,7 +893,8 @@ sensor-worker-6c548d6b5f-jzjhv   worker2   true
 
 ```bash
 cd ~/iot-cloud/iot-app && git pull && bash infra/step3/ec2/start-cluster.sh
-# (3.1의 상자를 여기서 다시 붙여 넣는다: 같은 터미널이어도 GW가 옛 IP라 꼭 다시)
+# 공인 IP가 바뀌었으니 GW를 새로 만든다 (새 터미널이면 3.1 상자 전체를 다시 붙여 넣는다)
+GW="http://$(ssh -G worker1 | awk '/^hostname /{print $2}'):30080"
 curl -s -o /dev/null -m 3 -w "$GW → %{http_code}\n" "$GW/api/sensors"
 ssh cp 'kubectl get nodes; kubectl get pdb -A'
 rebalance
