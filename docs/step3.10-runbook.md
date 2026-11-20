@@ -101,6 +101,7 @@ sequenceDiagram
 | `deploy/raw/gateway/gateway.yaml` | EnvoyProxy: Envoy **replicas 2**, 같은 분산 규칙, resources, **envoyPDB minAvailable 1** |
 | `deploy/raw/pdb/pdb.yaml` | 앱 3개의 PDB **minAvailable 1** (9장에서 적용) |
 | `infra/step3/node/envoy-gateway-values.yaml` | Envoy Gateway **컨트롤러** Helm 값: replicas 2, 분산 규칙, PDB minAvailable 1 (9.4에서 적용) |
+| `infra/step3/check/envoy-why.py` | 9.4.5: probe-loop 실패 요청을 Envoy 접근 로그에서 찾아 어느 Pod로 갔고 그 Pod가 그때 어떤 상태였는지 출력 |
 
 ### 2.2 분산 규칙 (앱 · Envoy 같음)
 
@@ -1227,6 +1228,133 @@ grep -E 'pdb-' ~/.iot-step3/probe-summary.txt
 끝나면 **10장 `stop-step.sh`**로 요금을 멈춘다.
 
 
+### 9.4.5 남은 web 실패 원인 찾기: Envoy 접근 로그
+
+9.4.4의 ② (`/`만 드물게 `000`)가 **어디서** 멈췄는지 찾는다. Envoy는 요청마다 접근 로그 한 줄(응답 코드, 실패 이유, 걸린 시간, **보낸 Pod 주소 `upstream_host`**)을 남긴다. 실패한 요청의 그 줄을 찾으면 Envoy가 어느 web Pod로 보냈고, 그 Pod가 그때 어떤 상태였는지 알 수 있다.
+
+| 무엇을 | 어떻게 |
+| --- | --- |
+| 실패한 요청을 정확히 찾기 | `probe-loop.sh`가 요청마다 User-Agent를 `probe-loop/<이름표>/<번호>`로 보내고, 실패 줄 끝에 `#번호`를 찍는다 |
+| Envoy 로그 모으기 | Envoy Pod는 점검 중 쫓겨나 로그가 같이 사라진다 → `evwatch`가 cp에서 Envoy Pod마다 `kubectl logs -f`를 붙여 파일로 남긴다 (새로 뜬 Envoy에도 1초 안에 붙는다) |
+| Pod 상태 기록 | 같은 `evwatch`가 web · api Pod 변화(`kubectl get -w`: IP · Running · Terminating)를 한국 시각과 함께 남긴다 |
+| 맞춰 보기 | `infra/step3/check/envoy-why.py <이름표>`: 실패 요청 → 접근 로그 줄 → `upstream_host` IP → 그 시각의 Pod 이름 · 상태 |
+
+- `pdb-ha2`의 2건은 이 로그를 모으기 전이라 분석할 수 없다. 같은 점검을 로그를 모으며 다시 돌린다.
+- 실패가 드물다(912건 중 0 ~ 2건). 한 번에 안 나면 이름표를 바꿔 **최대 3번**까지 돌린다. 실패가 안 나도 "1초 넘게 걸린 요청"이 단서가 될 수 있다.
+- simulator는 켜지 않는다. 새 AWS 리소스 없음.
+
+#### 9.4.5.0 준비
+
+```bash
+cd ~/iot-cloud/iot-app && git pull          # probe-loop.sh(User-Agent 번호) · envoy-why.py
+bash -n infra/step3/check/probe-loop.sh && grep -c 'probe-loop/\$LABEL/\$n' infra/step3/check/probe-loop.sh
+```
+
+**이렇게 보이면 성공**: `1` (새 `probe-loop.sh`다).
+
+컨트롤러가 아직 둘 다 worker2에 있다면 **9.4.2의 "고침" 상자**(`matchLabelKeys` 넣은 값으로 `helm upgrade`)를 먼저 실행해 노드마다 1개씩으로 만든다. 클러스터를 껐다 켰다면 9.4.0부터 (GW · 함수).
+
+#### 9.4.5.1 접근 로그가 남는지 확인
+
+```bash
+curl -s -o /dev/null -A probe-check -w "%{http_code}\n" "$GW/"
+sleep 2
+ssh cp 'kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=iot-gw -c envoy --tail=300 --prefix | grep probe-check'
+```
+
+**이렇게 보이면 성공** (한 줄, 길어서 줄임):
+
+```txt
+200
+[pod/envoy-iot-gw-xxxxxxxxx-xxxxx/envoy] {":authority":"...","start_time":"2026-11-20T11:40:01.123Z","method":"GET","x-envoy-origin-path":"/","response_code":200,"response_flags":"-",...,"duration":2,...,"user-agent":"probe-check",...,"upstream_host":"10.244.x.x:8080",...}
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| JSON 한 줄, `"user-agent":"probe-check"` · `"upstream_host":"10.244.x.x:8080"` | Envoy Gateway 기본 접근 로그가 켜져 있고 필요한 칸이 다 있다 |
+| 아무 줄도 없음 | 접근 로그가 꺼져 있거나 형식이 다르다 → **멈추고 결과를 보낸다** (EnvoyProxy에 로그 설정을 넣어야 한다) |
+| 줄은 있는데 `user-agent`가 없음 | 그래도 된다. `envoy-why.py`가 시각 · 경로로 찾는다 |
+
+#### 9.4.5.2 로그 수집 함수
+
+```bash
+# cp에서 Envoy Pod마다 로그를 따라 붙이고, web · api Pod 변화를 기록한다. $1 = 이름표
+evwatch() {
+  ssh cp 'rm -rf /tmp/ev; mkdir -p /tmp/ev; echo $$ > /tmp/ev/loop.pid
+    kubectl get pods -n iot -l "app.kubernetes.io/name in (web,dashboard-api)" -o wide -w --no-headers 2>&1 \
+      | while IFS= read -r l; do echo "$(TZ=Asia/Seoul date +%T.%3N) $l"; done > /tmp/ev/pods.log &
+    while :; do
+      for n in $(kubectl get pods -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=iot-gw --field-selector=status.phase=Running -o jsonpath="{.items[*].metadata.name}"); do
+        [ -e /tmp/ev/$n.log ] || kubectl logs -f -n envoy-gateway-system $n -c envoy > /tmp/ev/$n.log 2>&1 &
+      done
+      sleep 1
+    done' > "/tmp/evwatch-$1.out" 2>&1 &
+  EVW=$!
+  sleep 3; ssh cp 'ls /tmp/ev'
+}
+# 수집을 멈추고 cp의 로그를 WSL /tmp/ev-<이름표>/ 로 가져온다
+evstop() {
+  ssh cp 'kill $(cat /tmp/ev/loop.pid) 2>/dev/null; pkill -f "[k]ubectl logs -f -n envoy-gateway-system"; pkill -f "[k]ubectl get pods -n iot -l"; sleep 1; tar czf - -C /tmp ev' > "/tmp/ev-$1.tgz"
+  kill "$EVW" 2>/dev/null; wait "$EVW" 2>/dev/null
+  rm -rf "/tmp/ev-$1"; mkdir -p "/tmp/ev-$1"; tar xzf "/tmp/ev-$1.tgz" -C "/tmp/ev-$1" --strip-components=1
+  echo "== 모은 로그 ($1)"; wc -l "/tmp/ev-$1"/*.log
+}
+```
+
+아무 출력이 없으면 성공 (함수만 만들었다).
+
+- `pkill`의 `[k]ubectl`은 일부러 쓴 것이다. 그냥 `kubectl`로 쓰면 이 명령을 실행하는 셸 자신도 이름이 맞아 함께 죽는다.
+- cp의 `/tmp/ev`는 다음 `evwatch`가 지우고 새로 만든다.
+
+#### 9.4.5.3 로그를 모으며 점검
+
+```bash
+rebalance
+evwatch pdb-ha3; ctlwatch pdb-ha3; maint pdb-ha3; ctlreport pdb-ha3; evstop pdb-ha3
+python3 infra/step3/check/envoy-why.py pdb-ha3
+```
+
+실패가 0건이면 `rebalance` 뒤 이름표를 `pdb-ha4`, `pdb-ha5`로 바꿔 같은 줄을 다시 돌린다 (최대 3번).
+
+**이렇게 보이면 성공** (`evwatch` 직후 · `evstop` · `envoy-why`):
+
+```txt
+envoy-iot-gw-xxxxxxxxx-aaaaa.log
+envoy-iot-gw-xxxxxxxxx-bbbbb.log
+loop.pid
+pods.log
+...
+== 모은 로그 (pdb-ha3)
+   9xx /tmp/ev-pdb-ha3/envoy-iot-gw-xxxxxxxxx-aaaaa.log
+   ...
+    4x /tmp/ev-pdb-ha3/pods.log
+== envoy-why (pdb-ha3) : 실패 x건 · 접근 로그 9xx줄 (Envoy 4개: ...) · Pod 변화 4x줄
+
+20:4x:xx.xxx  실패  /  000  #12xx
+  Envoy envoy-iot-gw-...  시작 20:4x:xx.xxx  응답 0  flags DC  2001ms
+  details downstream_remote_disconnect  종료 -  upstream 실패 이유 -
+  → upstream 10.244.x.x:8080  = web-xxxxxxxxx-xxxxx  (Terminating 된 지 0.9초)
+
+== 1초 넘게 걸린 요청 x건
+  ...
+```
+
+- 접근 로그 줄 수가 대략 요청 수(약 900)와 비슷해야 한다. 훨씬 적으면 `evwatch`가 일부 Envoy에 못 붙은 것이다 (`cat /tmp/evwatch-<이름표>.out`).
+- Envoy 개수는 4개쯤이 정상이다 (처음 2개 + 점검 중 새로 뜬 것).
+
+#### 9.4.5.4 판정
+
+| `envoy-why` 결과 | 뜻 | 다음에 볼 곳 |
+| --- | --- | --- |
+| `upstream` = 옛 web Pod, **`Terminating 된 지 N초`** | Envoy가 내려가는 중인 web Pod로 보냈고, 그 Pod가 응답하지 않았다 | nginx 종료 과정: preStop 2초가 모자란지, nginx가 keepalive 연결을 어떻게 닫는지 |
+| `upstream` = 옛 web Pod, `Running` (곧 Terminating) | 쫓겨나기 직전·직후 경계에서 받은 요청이 멈췄다 | 위와 같음 |
+| `upstream` = **새** web Pod (`Running`), 오래 걸림 | 막 Ready가 된 Pod의 첫 요청이 느렸다 | web readiness · nginx 시작 |
+| `upstream` = `-`, flags `UH` · `UF` · `NR` | Envoy가 보낼 web Pod를 못 찾았다 | Envoy 엔드포인트 반영 |
+| **Envoy 로그에 없음** | 요청이 Envoy까지 못 갔다 (NodePort가 내려가는 Envoy로 보냈을 수 있다) | Envoy 종료 과정 |
+
+- `flags`(response_flags) 뜻: `DC` = 클라이언트(probe-loop, 2초 제한)가 먼저 끊음, `UC` = upstream 연결이 끊김, `UF` = upstream 연결 실패, `UH` = 보낼 upstream 없음, `NR` = 맞는 경로 없음.
+- 결과를 보내 주면, 판정에 맞는 수정을 만들고 같은 점검을 두 번 다시 잰다 (9.4.3과 같은 방식).
+
 ---
 
 ## 10. 단계를 마칠 때: 요금 멈추기
@@ -1323,5 +1451,6 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 9.4.1 `pdb-repro2` (컨트롤러 1개) 실패 · 컨트롤러 Ready 0개 구간 | 772건 중 12건 (`/api` 5 · `/` 7, `000` ×11 · `503` ×1). 컨트롤러 공백 약 3초 · 4초, 실패는 두 drain 모두 **공백 시작 직후 시작**해 10여 초 이어짐 |
 | 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | 398건 중 0건. 컨트롤러 2개 · PDB 생성, 단 **둘 다 worker2** (`matchLabelKeys` 빠짐 → 값 고침) |
 | 9.4.3 `pdb-ha1` · `pdb-ha2` (컨트롤러 2개) 실패 | 906건 중 **0건** · 912건 중 **2건 (`/`만, `000`)**. 컨트롤러 Ready 0개 구간 두 번 모두 없음 → 입구 전체 끊김은 해결, web만 드문 실패는 남음 |
+| 9.4.5 `pdb-ha3`~ 실패 요청의 upstream · Pod 상태 | |
 
 다음 단계: **3.11 전용 ServiceAccount와 최소 권한**.

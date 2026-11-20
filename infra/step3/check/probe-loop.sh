@@ -9,6 +9,7 @@
 #     -l  결과 줄에 붙일 이름 (예: baseline-noprobe). ~/.iot-step3/probe-summary.txt 에 한 줄씩 쌓인다
 #     -u  Gateway 주소 (기본: ssh_config의 worker1 공인 IP:30080)
 #   종료 코드: 0 = 실패 0건, 1 = 실패 있음, 2 = 시작 때 이미 접속 안 됨
+#   요청마다 User-Agent를 probe-loop/<이름표>/<번호>로 보낸다 → Envoy 접근 로그에서 같은 요청을 찾는다 (3.10 9.4.5)
 set -uo pipefail
 
 DUR=60; INT=0.2; LABEL=run; GW=""
@@ -32,7 +33,7 @@ if [ "$code" != 200 ]; then
 fi
 
 declare -A total=() fail=() codes=()
-first_fail=""; last_fail=""
+first_fail=""; last_fail=""; n=0
 start=$(date +%s); end=$((start + DUR)); next_report=$((start + 10))
 started_at=$(date +%H:%M:%S)
 stop=0; trap 'stop=1' INT
@@ -40,7 +41,8 @@ stop=0; trap 'stop=1' INT
 echo "probe-loop 시작 $started_at  $GW  (${DUR}초, ${INT}초 간격, 이름 $LABEL)"
 while [ "$stop" = 0 ] && [ "$(date +%s)" -lt "$end" ]; do
   for p in "${PATHS[@]}"; do
-    code=$(curl -s -o /dev/null -m 2 -w '%{http_code}' "$GW$p")
+    n=$((n + 1))
+    code=$(curl -s -o /dev/null -m 2 -A "probe-loop/$LABEL/$n" -w '%{http_code}' "$GW$p")
     total[$p]=$(( ${total[$p]:-0} + 1 ))
     if [ "$code" != 200 ]; then
       fail[$p]=$(( ${fail[$p]:-0} + 1 ))
@@ -48,7 +50,7 @@ while [ "$stop" = 0 ] && [ "$(date +%s)" -lt "$end" ]; do
       ts=$(date +%H:%M:%S.%3N)
       [ -n "$first_fail" ] || first_fail=$ts
       last_fail=$ts
-      echo "$ts  실패  $p  $code"
+      echo "$ts  실패  $p  $code  #$n"
     fi
   done
   now=$(date +%s)
