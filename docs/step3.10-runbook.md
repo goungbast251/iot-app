@@ -917,6 +917,9 @@ ctlreport() {
   echo "== 컨트롤러 Ready 0개였던 시각 ($1)"
   grep -v '=true' "/tmp/ctl-$1.log" | awk '{print $1}' | tr '\n' ' '; echo
   echo "== 실패 시각 ($1)"
+  if ! grep -q '== probe-loop 결과' "/tmp/probe-$1.log"; then   # 요청을 하나도 못 보냈으면 "실패 없음"이 아니다
+    echo "측정 안 됨: probe-loop 결과가 없다 →"; head -3 "/tmp/probe-$1.log"; return 1
+  fi
   grep '실패  ' "/tmp/probe-$1.log" || echo "(실패 없음)"
 }
 ```
@@ -957,7 +960,7 @@ ctlreport pdb-repro2
 | 컨트롤러 Ready 0개인 시각이 **drain마다 한 덩어리** | 컨트롤러가 1개뿐이라 그 노드를 비우면 새 컨트롤러가 뜰 때까지 아무도 없다 |
 | **실패 시각이 그 덩어리 안** | 가설을 뒷받침한다 → 9.4.2 |
 | 실패가 **덩어리 밖**에도 있다 | 컨트롤러와 상관없는 원인이 있다. 결과를 보내 준다 (9.4.2로 가지 않는다) |
-| `-bash: kill: (...) - No such process` 뒤 `probe-loop 결과` 줄이 없고 `(실패 없음)` | **측정이 안 됐다.** `probe-loop`가 처음부터 시작하지 못했다 (대개 옛 `GW`). `head -3 /tmp/probe-<이름표>.log`로 `시작 실패` 확인 → 9.4.0의 `GW` 줄부터 다시 |
+| `측정 안 됨: probe-loop 결과가 없다` (또는 `maint`가 `probe-loop 시작 실패`로 멈춤) | **측정이 안 됐다.** `probe-loop`가 처음부터 시작하지 못했다 (대개 옛 `GW`). `head -3 /tmp/probe-<이름표>.log`로 `시작 실패` 확인 → 9.4.0의 `GW` 줄부터 다시 |
 | 실패 0건 | 실패가 드물어 이번에는 안 났을 수 있다. 한 번 더 `maint`를 돌리거나 그대로 9.4.2로 간다 (9.4.3에서 두 번 잰다) |
 
 ```bash
