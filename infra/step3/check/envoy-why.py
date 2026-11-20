@@ -118,6 +118,14 @@ def main() -> int:
         print("접근 로그가 한 줄도 없다 → 9.4.5.1 로그 확인부터 (Envoy 접근 로그가 꺼져 있거나 evwatch가 못 붙었다)")
         return 1
     has_ua = any("user-agent" in r for r in access)
+    # 모은 로그가 이번 요청을 빠짐없이 담았는지: 이 이름표의 User-Agent 줄 수 / probe-loop 요청 수
+    m = re.search(r"^합계\s+요청 (\d+)", probe.read_text(encoding="utf-8", errors="replace"), re.MULTILINE)
+    sent = int(m.group(1)) if m else 0
+    if has_ua and sent:
+        got = sum(1 for r in access if str(r.get("user-agent", "")).startswith(f"probe-loop/{label}/"))
+        pct = got * 100 / sent
+        print(f"로그에서 찾은 이번 요청 {got} / 보낸 요청 {sent} ({pct:.1f}%)"
+              + ("" if pct >= 99 else "  ← 빠진 요청이 있다: evwatch가 일부 Envoy에 늦게 붙었다 (실패가 그 안에 있었으면 '로그에 없음'으로 나온다)"))
     if not has_ua:
         print("(접근 로그에 user-agent가 없어 시각 · 경로로 찾는다)")
     if not fails:

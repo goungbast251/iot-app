@@ -1252,7 +1252,13 @@ bash -n infra/step3/check/probe-loop.sh && grep -c 'probe-loop/\$LABEL/\$n' infr
 
 **이렇게 보이면 성공**: `1` (새 `probe-loop.sh`다).
 
-컨트롤러가 아직 둘 다 worker2에 있다면 **9.4.2의 "고침" 상자**(`matchLabelKeys` 넣은 값으로 `helm upgrade`)를 먼저 실행해 노드마다 1개씩으로 만든다. 클러스터를 껐다 켰다면 9.4.0부터 (GW · 함수).
+컨트롤러 위치를 확인한다:
+
+```bash
+ssh cp 'helm get values eg -n envoy-gateway-system | grep -c matchLabelKeys; kubectl get pods -n envoy-gateway-system -l control-plane=envoy-gateway -o wide'
+```
+
+**이렇게 보이면 성공**: `1`, 컨트롤러 2개가 **worker1 · worker2에 하나씩**. `0`이거나 둘 다 한 노드면 **9.4.2의 "고침" 상자**(`git pull` 뒤 `scp` + `helm upgrade`)를 먼저 실행한다. 클러스터를 껐다 켰다면 9.4.0부터 (GW · 함수).
 
 #### 9.4.5.1 접근 로그가 남는지 확인
 
@@ -1328,7 +1334,8 @@ pods.log
    9xx /tmp/ev-pdb-ha3/envoy-iot-gw-xxxxxxxxx-aaaaa.log
    ...
     4x /tmp/ev-pdb-ha3/pods.log
-== envoy-why (pdb-ha3) : 실패 x건 · 접근 로그 9xx줄 (Envoy 4개: ...) · Pod 변화 4x줄
+== envoy-why (pdb-ha3) : 실패 x건 · 접근 로그 1xxx줄 (Envoy 5개: ...) · Pod 변화 1xx줄
+로그에서 찾은 이번 요청 9xx / 보낸 요청 9xx (100.0%)
 
 20:4x:xx.xxx  실패  /  000  #12xx
   Envoy envoy-iot-gw-...  시작 20:4x:xx.xxx  응답 0  flags DC  2001ms
@@ -1339,8 +1346,42 @@ pods.log
   ...
 ```
 
-- 접근 로그 줄 수가 대략 요청 수(약 900)와 비슷해야 한다. 훨씬 적으면 `evwatch`가 일부 Envoy에 못 붙은 것이다 (`cat /tmp/evwatch-<이름표>.out`).
-- Envoy 개수는 4개쯤이 정상이다 (처음 2개 + 점검 중 새로 뜬 것).
+- **`로그에서 찾은 이번 요청`이 100%에 가까워야** 실패 0건을 믿을 수 있다 (실패가 빠진 로그 속에 있었을 수 있으므로). 낮으면 `cat /tmp/evwatch-<이름표>.out`.
+- 접근 로그 줄 수는 요청 수보다 많다. 점검 전부터 떠 있던 Envoy는 `kubectl logs -f`가 **이전 기록부터** 보여 주기 때문이다 (이름표가 달라 섞이지 않는다).
+- Envoy는 **5개**가 정상이다: 처음 2개 + worker1 drain 때 1개 + worker2 drain 때 2개(PDB로 하나씩).
+- `evstop` 뒤 `[1]+  Exit 255  ssh cp 'rm -rf /tmp/ev; ...` 줄은 정상이다. `evstop`이 cp의 수집 루프를 끝내서 그 ssh가 끊긴 것이다.
+
+**11/20 실제 결과 (`pdb-ha3`)**:
+
+```txt
+== probe-loop 결과 (pdb-ha3) ==
+주소      http://54.180.134.58:30080
+시간      20:43:47 ~ 20:46:17
+/api/sensors  요청 484 · 실패 0
+/             요청 484 · 실패 0
+합계          요청 968 · 실패 0
+== 컨트롤러 Ready 0개였던 시각 (pdb-ha3)
+
+== 실패 시각 (pdb-ha3)
+(실패 없음)
+[1]+  Exit 255                ssh cp 'rm -rf /tmp/ev; ...
+== 모은 로그 (pdb-ha3)
+   245 /tmp/ev-pdb-ha3/envoy-iot-gw-655764c76-c9jgg.log
+   161 /tmp/ev-pdb-ha3/envoy-iot-gw-655764c76-lr9qr.log
+   158 /tmp/ev-pdb-ha3/envoy-iot-gw-655764c76-mfhwx.log
+   342 /tmp/ev-pdb-ha3/envoy-iot-gw-655764c76-mhd6n.log
+   268 /tmp/ev-pdb-ha3/envoy-iot-gw-655764c76-w7dhw.log
+   109 /tmp/ev-pdb-ha3/pods.log
+  1283 total
+== envoy-why (pdb-ha3) : 실패 0건 · 접근 로그 1162줄 (Envoy 5개: ...) · Pod 변화 109줄
+(실패 없음)
+```
+
+- **실패 0건**, 컨트롤러 공백 없음, 1초 넘게 걸린 요청도 없음. 수집은 정상이었다 (Envoy 5개 모두 붙음, Pod 변화 109줄).
+- 9.4.5.1 확인 줄에서 접근 로그가 JSON으로 남는 것을 확인했다 (`envoy-iot-gw-655764c76-mhd6n`).
+- 이번 회차 직전의 `helm get values`에는 `matchLabelKeys`가 없었다 → 9.4.2의 "고침"(컨트롤러 분산 다시 적용)은 아직 안 된 상태로 잰 것이다. 컨트롤러는 PDB 덕분에 이번에도 공백이 없었다.
+- web만 드문 실패는 지금까지 `/` 요청 기준 **약 1,350건 중 2건**(`pdb-ha1` 453 · `pdb-ha2` 456 · `pdb-ha3` 484)이다. 원인을 보려면 실패가 나는 회차가 필요하다 → `pdb-ha4`, `pdb-ha5`.
+- `envoy-why.py`에 **로그에서 찾은 이번 요청 / 보낸 요청** 줄을 추가했다 (`git pull`). 100%에 가까워야 "실패 0"이나 "로그에 없음"을 믿을 수 있다. 이미 모은 `pdb-ha3`도 다시 돌려 확인할 수 있다: `python3 infra/step3/check/envoy-why.py pdb-ha3`.
 
 #### 9.4.5.4 판정
 
@@ -1451,6 +1492,6 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 9.4.1 `pdb-repro2` (컨트롤러 1개) 실패 · 컨트롤러 Ready 0개 구간 | 772건 중 12건 (`/api` 5 · `/` 7, `000` ×11 · `503` ×1). 컨트롤러 공백 약 3초 · 4초, 실패는 두 drain 모두 **공백 시작 직후 시작**해 10여 초 이어짐 |
 | 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | 398건 중 0건. 컨트롤러 2개 · PDB 생성, 단 **둘 다 worker2** (`matchLabelKeys` 빠짐 → 값 고침) |
 | 9.4.3 `pdb-ha1` · `pdb-ha2` (컨트롤러 2개) 실패 | 906건 중 **0건** · 912건 중 **2건 (`/`만, `000`)**. 컨트롤러 Ready 0개 구간 두 번 모두 없음 → 입구 전체 끊김은 해결, web만 드문 실패는 남음 |
-| 9.4.5 `pdb-ha3`~ 실패 요청의 upstream · Pod 상태 | |
+| 9.4.5 `pdb-ha3`~ 실패 요청의 upstream · Pod 상태 | `pdb-ha3` 968건 중 0건 (분석할 실패 없음, 수집은 정상). `pdb-ha4` · `ha5` 남음 |
 
 다음 단계: **3.11 전용 ServiceAccount와 최소 권한**.
