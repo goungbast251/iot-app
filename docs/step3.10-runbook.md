@@ -17,7 +17,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
 - 새 AWS 리소스는 없다. simulator는 **4장 · 9장에서만** 켜고 바로 끈다. 끝나면 **10장 `stop-step.sh`** 로 요금을 멈춘다.
 
-> **3~7.2 출력은 11/20 실제 결과다.** 7.3부터는 예상 출력이다 (EnvoyProxy 설정은 Envoy Gateway v1.10.0 CRD 스키마로 검사했다). **requests · limits 값은 4장 실측으로 정했다** (6장). 남은 장은 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
+> **3~8장 출력은 11/20 실제 결과다.** 9장부터는 예상 출력이다 (EnvoyProxy 설정은 Envoy Gateway v1.10.0 CRD 스키마로 검사했다). **requests · limits 값은 4장 실측으로 정했다** (6장). 남은 장은 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
 
 ---
 
@@ -523,7 +523,35 @@ measure rolling-r2
 where
 ```
 
-**이렇게 보이면 성공**: **`실패 0`**, `real` 약 20초 (3.9의 11초보다 김: Pod 2개를 하나씩 바꾼다), 끝나고 다시 노드마다 1개씩.
+**이렇게 보이면 성공**:
+
+```txt
+real	0m19.892s
+user	0m0.282s
+sys	0m0.048s
+probe-loop 끝날 때까지 기다림...
+[1]+  Done                    bash infra/step3/check/probe-loop.sh -d 90 -l "$1" -u "$GW" > "/tmp/probe-$1.log" 2>&1
+== probe-loop 결과 (rolling-r2) ==
+주소      http://43.203.233.250:30080
+시간      19:09:07 ~ 19:10:37
+/api/sensors  요청 291 · 실패 0
+/             요청 291 · 실패 0
+합계          요청 582 · 실패 0
+web-685b675944-jr9jh             worker1   true
+web-685b675944-xlw5v             worker2   true
+dashboard-api-59dd55d696-mg5c7   worker1   true
+envoy-iot-gw-655764c76-npqw8   worker1   true
+sensor-worker-57cb767c5d-t87dv   worker1   true
+dashboard-api-59dd55d696-n9rqw   worker2   true
+envoy-iot-gw-655764c76-mwmbx   worker2   true
+sensor-worker-57cb767c5d-lgb8p   worker2   true
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| **`실패 0`** (582건) | replicas 2가 되어도 3.9의 무중단 롤링이 그대로 지켜진다 |
+| `real` **19.9초** | 3.9(1개씩)의 11.0 ~ 11.5초보다 길다. Pod 2개를 maxSurge 1로 하나씩 바꾸기 때문 (약 2배) |
+| 끝나고 다시 노드마다 1개씩 | 롤링 중에도 분산 규칙이 지켜졌다 (`matchLabelKeys: [pod-template-hash]`로 새 Pod끼리 센다) |
 
 ---
 
@@ -538,7 +566,15 @@ ssh cp "kubectl patch envoyproxy -n iot iot-proxy --type json -p '[{\"op\":\"rem
 sleep 10; ssh cp 'kubectl get pdb -A'
 ```
 
-**이렇게 보이면 성공**: `envoyproxy... patched`, PDB가 **`calico-kube-controllers` 한 줄만** 남음 (Envoy Gateway가 `envoy-iot-iot-gw-...` PDB를 지웠다).
+**이렇게 보이면 성공**:
+
+```txt
+envoyproxy.gateway.envoyproxy.io/iot-proxy patched
+NAMESPACE     NAME                      MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+kube-system   calico-kube-controllers   N/A             1                 1                     21h
+```
+
+PDB가 **`calico-kube-controllers` 한 줄만** 남았다 = Envoy Gateway가 `envoy-iot-iot-gw-...` PDB를 지웠다.
 
 ### 8.2 점검
 
@@ -550,36 +586,103 @@ maint maint-nopdb
 **이렇게 보이면 성공** (첫 drain은 0, 두 번째 drain에서 실패):
 
 ```txt
-== drain worker1  17:30:05
+web-685b675944-jr9jh             worker1   true
+web-685b675944-xlw5v             worker2   true
+dashboard-api-59dd55d696-mg5c7   worker1   true
+envoy-iot-gw-655764c76-npqw8   worker1   true
+sensor-worker-57cb767c5d-t87dv   worker1   true
+dashboard-api-59dd55d696-n9rqw   worker2   true
+envoy-iot-gw-655764c76-mwmbx   worker2   true
+sensor-worker-57cb767c5d-lgb8p   worker2   true
+[1] 24748
+== drain worker1  19:11:59
 node/worker1 cordoned
-evicting pod iot/dashboard-api-yyyyyyyyy-aaaaa
-evicting pod iot/web-yyyyyyyyyy-aaaaa
-evicting pod iot/sensor-worker-yyyyyyyyyy-aaaaa
-evicting pod envoy-gateway-system/envoy-iot-gw-yyyyyyyyy-aaaaa
+evicting pod local-path-storage/local-path-provisioner-54745b98cf-s997l
+evicting pod envoy-gateway-system/envoy-iot-gw-655764c76-npqw8
+evicting pod envoy-gateway-system/envoy-gateway-fcd656f6-nwbn7
+evicting pod iot/web-685b675944-jr9jh
+evicting pod iot/dashboard-api-59dd55d696-mg5c7
+evicting pod iot/sensor-worker-57cb767c5d-t87dv
+evicting pod kube-system/coredns-589f44dc88-5fk8m
+evicting pod kube-system/metrics-server-64cf6c55d8-g5mqk
 ...
 node/worker1 drained
-dashboard-api-yyyyyyyyy-bbbbb   worker2   true
-dashboard-api-yyyyyyyyy-ccccc   worker2   true
-...
-== uncordon worker1  17:30:45
+real	0m14.188s
+web-685b675944-xbhrh             worker2   true
+web-685b675944-xlw5v             worker2   true
+dashboard-api-59dd55d696-j4crg   worker2   true
+dashboard-api-59dd55d696-n9rqw   worker2   true
+envoy-iot-gw-655764c76-gwb2b   worker2   false
+envoy-iot-gw-655764c76-mwmbx   worker2   true
+sensor-worker-57cb767c5d-lgb8p   worker2   true
+sensor-worker-57cb767c5d-rn77p   worker2   false
+== uncordon worker1  19:12:36
 node/worker1 uncordoned
-== drain worker2  17:31:05
+== drain worker2  19:12:57
 node/worker2 cordoned
-evicting pod iot/dashboard-api-yyyyyyyyy-bbbbb
-evicting pod iot/dashboard-api-yyyyyyyyy-ccccc
+evicting pod local-path-storage/local-path-provisioner-54745b98cf-8qtgg
+evicting pod envoy-gateway-system/envoy-iot-gw-655764c76-mwmbx
+evicting pod envoy-gateway-system/envoy-gateway-fcd656f6-dbjj9
+evicting pod envoy-gateway-system/envoy-iot-gw-655764c76-gwb2b
+evicting pod iot/sensor-worker-57cb767c5d-rn77p
+evicting pod iot/dashboard-api-59dd55d696-j4crg
+evicting pod iot/dashboard-api-59dd55d696-n9rqw
+evicting pod iot/sensor-worker-57cb767c5d-lgb8p
+evicting pod iot/web-685b675944-xlw5v
+evicting pod iot/web-685b675944-xbhrh
+evicting pod kube-system/coredns-589f44dc88-j22l6
+evicting pod kube-system/metrics-server-64cf6c55d8-6b77f
 ...
-17:31:06.xxx  실패  /api/sensors  503
-...
+node/worker2 drained
+real	0m15.184s
+web-685b675944-jnwkf             worker1   true
+web-685b675944-vt2fv             worker1   true
+dashboard-api-59dd55d696-qmspl   worker1   false
+dashboard-api-59dd55d696-rg725   worker1   false
+envoy-iot-gw-655764c76-w4fvb   worker1   false
+envoy-iot-gw-655764c76-zg4mq   worker1   false
+sensor-worker-57cb767c5d-nhnnh   worker1   false
+sensor-worker-57cb767c5d-wtjg8   worker1   false
+== uncordon worker2  19:13:34
+node/worker2 uncordoned
+[1]+  Exit 1                  bash infra/step3/check/probe-loop.sh -d 900 -l "$1" -u "$GW" > "/tmp/probe-$1.log" 2>&1
+19:12:59.805  실패  /  503
+19:13:00.044  실패  /api/sensors  503
+19:13:00.076  실패  /  503
+19:13:00.324  실패  /api/sensors  503
+19:13:00.356  실패  /  503
+19:13:00.616  실패  /api/sensors  503
+19:13:02.586  실패  /  000
+19:13:04.764  실패  /api/sensors  000
+19:13:06.733  실패  /  000
+19:13:10.454  실패  /api/sensors  000
+19:13:12.436  실패  /  000
+19:13:14.628  실패  /api/sensors  000
+19:13:16.611  실패  /  000
+19:13:18.765  실패  /api/sensors  000
 == probe-loop 결과 (maint-nopdb) ==
-합계          요청 xxx · 실패 xx
+주소      http://43.203.233.250:30080
+시간      19:11:54 ~ 19:13:56
+/api/sensors  요청 341 · 실패 7
+/             요청 341 · 실패 7
+합계          요청 682 · 실패 14
+실패 구간   19:12:59.805 ~ 19:13:18.765
+실패 코드  000 ×8  503 ×6
 ```
 
-| 보이는 것 | 뜻 |
-| --- | --- |
-| worker1 drain 때 **실패 없음** | worker2의 다른 하나가 받았다 (replicas 2 + 분산) |
-| worker1 drain 뒤 **둘 다 worker2** | 쫓겨난 Pod가 worker2로 갔다. worker1은 cordon(taint) → `nodeTaintsPolicy: Honor`로 계산에서 빠져 worker2에 두 번째를 띄울 수 있었다 |
-| uncordon 뒤에도 그대로 worker2 | Kubernetes는 이미 떠 있는 Pod를 다시 나누지 않는다 |
-| worker2 drain에서 **둘 다 동시에 쫓겨남 → 실패** | PDB가 없으니 drain이 한꺼번에 내보냈다. 새 Pod 2개가 worker1에서 Ready가 될 때까지 받을 곳이 없다 |
+| 시각 | 무슨 일 | 실패 |
+| --- | --- | --- |
+| 19:11:59 worker1 drain (14.2초) | 앱 3개 · Envoy가 1개씩 쫓겨났다. 함께 envoy-gateway 컨트롤러 · metrics-server · CoreDNS 1개 · local-path-provisioner도 옮겨졌다. **worker2에 남은 하나가 받았다** | **0건** (기준선 7건) |
+| drain 직후 `where` | 모두 worker2. 새 Envoy(`gwb2b`)와 새 worker(`rn77p`)는 아직 `false` → 남아 있던 하나만으로 버텼다 | |
+| 19:12:36 uncordon worker1 | 그래도 worker1로 돌아오지 않는다. **둘씩 모두 worker2**에 몰린 채다 | |
+| 19:12:57 worker2 drain (15.2초) | 둘씩 **한꺼번에** 쫓겨났다. 앱이 먼저 사라져 아직 남은 Envoy가 `503`(6건, 1초 안), 이어 Envoy 2개도 사라져 `000`(8건) | **14건**, 19:12:59.8 ~ 19:13:18.8 (약 21초) |
+| drain 직후 `where` | 모두 worker1, web 말고는 아직 `false` | |
+
+- replicas 2 + 분산 배치만으로 **첫 drain의 실패는 사라졌다** (7건 → 0건). 하지만 첫 drain 뒤 한 노드에 몰린 채로 남아 **두 번째 drain에서 끊겼다** → PDB가 필요한 이유 (1장 표 셋째 줄).
+- 두 번째 drain은 기준선(6건 · 약 10초)보다 오히려 길다(14건 · 약 21초). 앱 6개 · Envoy 2개 · envoy-gateway 컨트롤러가 한꺼번에 worker1에서 다시 뜬다. 새 Envoy는 컨트롤러에서 설정(xDS)을 받아야 Ready가 되는데 컨트롤러도 같은 drain에서 쫓겨나 다시 뜨는 중이었다 → 입구가 빈 시간이 길어졌을 가능성이 크다.
+- `503`이 먼저, `000`이 나중: 앱은 모두 사라졌는데 Envoy가 아직 남아 있던 1초 동안은 "보낼 곳 없음"(`503`), Envoy까지 사라진 뒤에는 연결 자체가 안 된다(`000`).
+
+> **PDB 없음: 682건 중 14건 실패, 모두 두 번째 drain** (`503` ×6, `000` ×8, 약 21초). 첫 drain은 0건.
 
 ### 8.3 다시 나누기
 
@@ -587,7 +690,32 @@ evicting pod iot/dashboard-api-yyyyyyyyy-ccccc
 rebalance
 ```
 
-**이렇게 보이면 성공**: 롤아웃 3개 · Envoy 하나 삭제 뒤, `where` 결과가 다시 **노드마다 1개씩**.
+**이렇게 보이면 성공**:
+
+```txt
+Waiting for deployment "dashboard-api" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "dashboard-api" rollout to finish: 1 old replicas are pending termination...
+deployment "dashboard-api" successfully rolled out
+deployment "web" successfully rolled out
+Waiting for deployment "sensor-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "sensor-worker" successfully rolled out
+pod "envoy-iot-gw-655764c76-w4fvb" deleted from envoy-gateway-system namespace
+deployment "envoy-iot-gw" successfully rolled out
+web-77d6558ff4-mlj5r             worker1   true
+web-77d6558ff4-ztpkq             worker2   true
+dashboard-api-ff9946bc8-rb7d2    worker1   true
+dashboard-api-ff9946bc8-8grb8    worker2   true
+envoy-iot-gw-655764c76-zg4mq   worker1   true
+sensor-worker-77d86b4554-hjk8w   worker1   true
+envoy-iot-gw-655764c76-k6tvb   worker2   true
+sensor-worker-77d86b4554-wt6vm   worker2   true
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| 앱 3개 rollout restart | 롤링으로 다시 만들면서 분산 규칙대로 노드마다 1개씩 놓인다 (7.3처럼 무중단) |
+| `pod "envoy-iot-gw-...-w4fvb" deleted` | Envoy 2개가 모두 worker1에 있어 하나를 지웠다. Deployment가 새로 만든 `k6tvb`는 분산 규칙에 따라 worker2로 갔다 |
+| 끝에 **노드마다 1개씩**, 모두 `true` | 9장을 시작할 준비가 됐다 |
 
 ---
 
@@ -753,8 +881,8 @@ bash infra/step3/stop-step.sh
 | 실측 최대 (api · web · worker · envoy) CPU / 메모리 | 28m / 65Mi · 1m / 3Mi · 9m / 48Mi · 7m / 19Mi |
 | 정한 값 (requests · limits) | api 50m / 112Mi · web 10m / 32Mi · worker 20m / 80Mi · envoy 20m / 128Mi |
 | `maint-base` 실패 · 어느 drain | 664건 중 13건 (`000` ×11, `503` ×2). worker1 drain(Envoy만) 7건 약 16초, worker2 drain(앱 3개 + Envoy) 6건 약 10초 |
-| `rolling-r2` 실패 · 교체 시간 | |
-| `maint-nopdb` 실패 · 어느 drain | |
+| `rolling-r2` 실패 · 교체 시간 | 582건 중 0건, 19.9초 (3.9의 1개씩은 11.0 ~ 11.5초) |
+| `maint-nopdb` 실패 · 어느 drain | 682건 중 14건, 모두 worker2 drain (`503` ×6 → `000` ×8, 약 21초). worker1 drain은 0건 |
 | `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | |
 
 다음 단계: **3.11 전용 ServiceAccount와 최소 권한**.
