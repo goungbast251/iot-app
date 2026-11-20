@@ -1447,7 +1447,15 @@ python3 infra/step3/check/envoy-why.py pdb-ha4
 **이렇게 보이면 성공**: `rebalance` 뒤 앱 3개 · Envoy가 노드마다 1개씩, 끝에 `== probe-loop 결과 (pdb-ha4) ==` · `컨트롤러 Ready 0개였던 시각` · `로그에서 찾은 이번 요청 ... (100% 가까이)` · `envoy-why` 결과가 모두 나온다.
 
 - 실패가 있으면: `envoy-why` 결과 화면을 노션에 넣고 9.4.5.4로 판정한다.
-- 실패가 0건이면: 같은 상자를 이름표만 `pdb-ha5`로 바꿔 한 번 더 돌린다 (마지막 회차).
+- 실패가 0건이면: 아래 상자로 **한 번 더** 잰다. web만 나는 실패는 드물어서(`/` 약 1,350건 중 2건) 한 번 0건이 나왔다고 "고쳐졌다"고 할 수 없고, 분석할 실패 기록도 없기 때문이다. 이름표를 바꾸는 이유는 결과 파일(`/tmp/probe-…`, `/tmp/ev-…`)과 요약 줄이 앞 회차와 섞이거나 덮이지 않게 하려는 것이다.
+
+```bash
+rebalance
+evwatch pdb-ha5; ctlwatch pdb-ha5; maint pdb-ha5; ctlreport pdb-ha5; evstop pdb-ha5
+python3 infra/step3/check/envoy-why.py pdb-ha5
+```
+
+- `pdb-ha5`가 **마지막**이다 (`pdb-ha3` · `ha4` · `ha5` 세 번). 그래도 0건이면 더 돌리지 않고, 세 번의 결과를 모아 9.4.5.4에서 판정한다.
 
 #### 9.4.5.4 판정
 
