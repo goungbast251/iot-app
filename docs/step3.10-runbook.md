@@ -17,7 +17,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
 - 새 AWS 리소스는 없다. simulator는 **4장 · 9장에서만** 켜고 바로 끈다. 끝나면 **10장 `stop-step.sh`** 로 요금을 멈춘다.
 
-> **3~5장 출력은 11/20 실제 결과다.** 6장부터는 예상 출력이다 (EnvoyProxy 설정은 Envoy Gateway v1.10.0 CRD 스키마로 검사했다). **requests · limits 값은 4장 실측으로 정했다** (6장). 남은 장은 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
+> **3~7.2 출력은 11/20 실제 결과다.** 7.3부터는 예상 출력이다 (EnvoyProxy 설정은 Envoy Gateway v1.10.0 CRD 스키마로 검사했다). **requests · limits 값은 4장 실측으로 정했다** (6장). 남은 장은 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
 
 ---
 
@@ -441,21 +441,28 @@ deployment.apps/dashboard-api configured
 envoyproxy.gateway.envoyproxy.io/iot-proxy configured
 gateway.gateway.networking.k8s.io/iot-gw unchanged
 ...
+Waiting for deployment "sensor-worker" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "sensor-worker" rollout to finish: 1 old replicas are pending termination...
+deployment "sensor-worker" successfully rolled out
+deployment "dashboard-api" successfully rolled out
+deployment "web" successfully rolled out
 deployment "envoy-iot-gw" successfully rolled out
-dashboard-api-yyyyyyyyy-aaaaa   worker1   true
-envoy-iot-gw-yyyyyyyyy-aaaaa    worker1   true
-sensor-worker-yyyyyyyyyy-aaaaa  worker1   true
-web-yyyyyyyyyy-aaaaa            worker1   true
-dashboard-api-yyyyyyyyy-bbbbb   worker2   true
-envoy-iot-gw-yyyyyyyyy-bbbbb    worker2   true
-sensor-worker-yyyyyyyyyy-bbbbb  worker2   true
-web-yyyyyyyyyy-bbbbb            worker2   true
+web-ffb97d9d9-tb6lk              worker1   true
+web-ffb97d9d9-2krnw              worker2   true
+dashboard-api-859d9cf6f8-wjx9x   worker1   true
+envoy-iot-gw-655764c76-npqw8   worker1   true
+sensor-worker-57cb767c5d-t87dv   worker1   true
+sensor-worker-77b45f5f84-tf7jw   worker1   true
+dashboard-api-859d9cf6f8-fj6bq   worker2   true
+envoy-iot-gw-655764c76-mwmbx   worker2   true
+sensor-worker-57cb767c5d-lgb8p   worker2   true
 ```
 
 - **앱 3개 · Envoy 모두 worker1에 1개, worker2에 1개** = 분산 규칙대로. cp에는 하나도 없다 (`nodeTaintsPolicy: Honor`로 계산에서 빠짐 + taint).
+- 옛 sensor-worker(`77b45f5f84-...`) 하나가 더 보여도 괜찮다. **종료 중인 Pod도 phase가 `Running`**이라 `where`에 잡힌다. rollout status는 종료 중인 Pod를 세지 않아 먼저 끝난다. simulator가 꺼져 있으면 worker는 메시지 없는 SQS long poll(최대 20초)을 끝까지 기다린 뒤 종료하므로 몇십 초 남아 있을 수 있다. 7.2에서 `BestEffort` 줄이 없으면 사라진 것이다.
 - 몰려 있으면 `rebalance` 한 번 (11장).
 
-### 7.2 확인: QoS · 예약 · PDB 없음
+### 7.2 확인: QoS · 예약 · PDB
 
 ```bash
 ssh cp 'kubectl get pods -n iot --field-selector=status.phase=Running -o custom-columns=POD:.metadata.name,QOS:.status.qosClass --no-headers | sort -u -k2
@@ -467,23 +474,34 @@ ssh cp 'kubectl get pods -n iot --field-selector=status.phase=Running -o custom-
 **이렇게 보이면 성공**:
 
 ```txt
-dashboard-api-yyyyyyyyy-aaaaa    Burstable
-...
-envoy-iot-gw-yyyyyyyyy-aaaaa Burstable {"limits":{"memory":"128Mi"},"requests":{"cpu":"20m","memory":"128Mi"}}
-...
+web-ffb97d9d9-2krnw              Burstable
+dashboard-api-859d9cf6f8-fj6bq   Burstable
+envoy-iot-gw-655764c76-mwmbx Burstable {"limits":{"memory":"128Mi"},"requests":{"cpu":"20m","memory":"128Mi"}}
+envoy-iot-gw-655764c76-npqw8 Burstable {"limits":{"memory":"128Mi"},"requests":{"cpu":"20m","memory":"128Mi"}}
 == worker1
-  cpu                4xxm (2x%)   0 (0%)
-  memory             1xxxMi (3x%) 6xxMi (1x%)
-...
-No resources found
+  --------           --------     ------
+  cpu                660m (33%)   0 (0%)
+  memory             910Mi (26%)  1546Mi (44%)
+== worker2
+  --------           --------     ------
+  cpu                360m (18%)   0 (0%)
+  memory             384Mi (11%)  352Mi (10%)
+NAMESPACE              NAME                        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+envoy-gateway-system   envoy-iot-iot-gw-cdec0639   1               N/A               1                     2m32s
+kube-system            calico-kube-controllers     N/A             1                 1                     21h
 ```
 
 | 보이는 것 | 뜻 |
 | --- | --- |
-| 앱 **`Burstable`** | requests가 생겼고 CPU limit은 없다 (2.3) |
-| Envoy `requests` cpu 20m · memory 128Mi | 기본값(100m · 512Mi)에서 줄었다 (6장) |
-| `Allocated resources` | 노드마다 예약이 생겼다. **memory limits 합계**가 노드 메모리보다 훨씬 작으면 메모리가 넘칠 일이 없다 |
-| **`No resources found`** (PDB 없음) | 아직 PDB가 없다. 그런데 Envoy PDB는 `gateway.yaml`에 들어 있으므로 Envoy Gateway가 곧 만든다 → 8장에서 잠깐 뺀다 |
+| 앱 **`Burstable`**, `BestEffort` 줄 없음 | requests가 생겼고 CPU limit은 없다 (2.3). 7.1에 보이던 옛 sensor-worker도 끝났다. 두 줄로 나오는 건 `sort -u`가 앞 공백까지 비교해서다 (QoS는 둘 다 같다) |
+| Envoy 2개 모두 cpu 20m · memory **128Mi** | 기본값(100m · 512Mi)에서 줄었다 (6장) |
+| worker2 cpu **360m** · memory **384Mi**, limits 352Mi | calico-node 250m + 앱 한 벌(api 50 + worker 20 + web 10 + envoy 20 + shutdown-manager 10 = 110m). 메모리 112 + 80 + 32 + 128 + 32 = **384Mi, 6장에서 계산한 값 그대로**. limits는 limit이 없는 shutdown-manager를 뺀 352Mi |
+| worker1 cpu 660m · memory 910Mi, limits 1546Mi | 앱 한 벌 + 5장 점검 때 worker2에서 옮겨 온 **envoy-gateway 컨트롤러**(100m · 256Mi, limit 1Gi) · **metrics-server**(100m · 200Mi) + **CoreDNS 1개**(100m · 70Mi, limit 170Mi). 합이 정확히 맞는다. 시스템 Pod가 worker1에 몰렸지만 33% · 26%라 여유가 크다 |
+| memory limits 합계 44% · 10% | 모든 컨테이너가 limit까지 써도 노드 메모리를 넘지 않는다 |
+| Envoy PDB **`envoy-iot-iot-gw-cdec0639`** `ALLOWED DISRUPTIONS 1` | `gateway.yaml`을 apply하자 Envoy Gateway가 **바로** 만들었다 (이름은 Envoy Gateway가 정한다) → 8.1에서 잠깐 뺀다 |
+| `calico-kube-controllers` PDB (kube-system, 21h) | 3.4 Calico 설치 때 들어온 것. `MAX UNAVAILABLE 1`이라 drain을 막지 않는다. 이번 단계와 상관없다 |
+
+> CoreDNS는 5장 점검 때 옮겨져 이제 worker1에 1개다. 다른 하나는 cp에 갔을 가능성이 크다 (0장의 CoreDNS 명령으로 확인). 8 · 9장 점검 때 worker1의 CoreDNS도 함께 옮겨진다.
 
 ### 7.3 롤링은 그대로 무중단인가
 
@@ -520,7 +538,7 @@ ssh cp "kubectl patch envoyproxy -n iot iot-proxy --type json -p '[{\"op\":\"rem
 sleep 10; ssh cp 'kubectl get pdb -A'
 ```
 
-**이렇게 보이면 성공**: `envoyproxy... patched`, **`No resources found`** (Envoy Gateway가 PDB를 지웠다).
+**이렇게 보이면 성공**: `envoyproxy... patched`, PDB가 **`calico-kube-controllers` 한 줄만** 남음 (Envoy Gateway가 `envoy-iot-iot-gw-...` PDB를 지웠다).
 
 ### 8.2 점검
 
@@ -590,15 +608,16 @@ poddisruptionbudget.policy/web created
 poddisruptionbudget.policy/sensor-worker created
 ...
 envoyproxy.gateway.envoyproxy.io/iot-proxy configured
-NAMESPACE              NAME            MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
-envoy-gateway-system   envoy-iot-gw    1               N/A               1                     8s
-iot                    dashboard-api   1               N/A               1                     10s
-iot                    sensor-worker   1               N/A               1                     10s
-iot                    web             1               N/A               1                     10s
+NAMESPACE              NAME                        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+envoy-gateway-system   envoy-iot-iot-gw-cdec0639   1               N/A               1                     8s
+iot                    dashboard-api               1               N/A               1                     10s
+iot                    sensor-worker               1               N/A               1                     10s
+iot                    web                         1               N/A               1                     10s
+kube-system            calico-kube-controllers     N/A             1                 1                     21h
 ```
 
 - **`ALLOWED DISRUPTIONS 1`** = 지금 Ready 2개 중 1개까지는 쫓아내도 된다. 하나를 쫓아내면 새것이 Ready가 될 때까지 **0**이 된다.
-- Envoy PDB 이름은 Envoy Gateway가 정한다 (내 화면과 다를 수 있다).
+- Envoy PDB 이름은 Envoy Gateway가 정한다 (7.2에서 본 `envoy-iot-iot-gw-cdec0639`). `calico-kube-controllers`는 Calico 것이라 그대로 둔다.
 
 ### 9.2 점검 (simulator도 켜고 데이터 누락까지 본다)
 
