@@ -243,11 +243,14 @@ sleep 5; ssh cp 'kubectl rollout restart -n iot deploy/dashboard-api deploy/web 
 wait $P; grep '실패  ' /tmp/probe-fast.log | head -n 20; sed -n '/== probe-loop 결과/,$p' /tmp/probe-fast.log
 ```
 
-**이렇게 보이면 성공**: 요청 수가 4장의 약 3배(합계 2000건 안팎)로 늘고, 실패가 있으면 시각 · 코드가 나온다.
+**이렇게 보이면 성공**: 60초에 합계 700건 안팎(경로마다 350건 안팎). 실패가 있으면 시각 · 코드가 나온다.
+
+> 요청 수는 생각만큼 늘지 않는다. 한 번 부를 때 `curl` 응답에 약 60ms가 걸려, 쉬는 시간을 0.05초로 줄여도 실제 간격은 약 0.08초다 (11/20 실제: 60초에 714건, 경로마다 약 0.17초에 한 번).
 
 - 실패가 나오면 = preStop 없이 옛 Pod가 내려갈 때 **짧은 틈이 실제로 있다**. 6장에서 같은 간격으로 다시 재 비교한다 (`-l improved-fast`).
 - 이렇게 해도 0이면 = **이 클러스터에서는 preStop이 없어도 실패가 드물다**가 결과다. 6장 개선 효과는 5장(probe 없음)과 비교해서 보여 준다.
-- 요청이 늘어 dashboard-api가 DynamoDB를 60초에 약 1000번 읽는다. 요금은 여전히 1원도 안 된다.
+- 11/20 실제 결과: `base-now` · `base-now-2` · `base-now-fast` **모두 실패 0**. 이 클러스터는 preStop이 없어도 옛 Pod가 내려갈 때의 틈이 매우 짧다 → 개선 효과는 5장(probe 없음)과 비교해서 본다.
+- dashboard-api가 DynamoDB를 60초에 약 350번 읽는다. 요금은 1원도 안 된다.
 
 ---
 
