@@ -32,7 +32,7 @@
 - 6\. requests · limits 값 정하기
 - 7\. 적용: 자원 · replicas 2 · 분산 배치
 - 8\. 노드 점검 ② PDB 없음
-- 9\. 노드 점검 ③ PDB 있음
+- 9\. 노드 점검 ③ PDB 있음 (9.4 남은 실패 원인 확인)
 - 10\. 단계를 마칠 때: 요금 멈추기
 - 11\. 문제 해결
 - 12\. 결과 요약
@@ -100,6 +100,7 @@ sequenceDiagram
 | `deploy/raw/apps/{dashboard-api,web,sensor-worker}.yaml` | **replicas 2**, 컨테이너(init 포함)마다 **resources**, **topologySpreadConstraints** |
 | `deploy/raw/gateway/gateway.yaml` | EnvoyProxy: Envoy **replicas 2**, 같은 분산 규칙, resources, **envoyPDB minAvailable 1** |
 | `deploy/raw/pdb/pdb.yaml` | 앱 3개의 PDB **minAvailable 1** (9장에서 적용) |
+| `infra/step3/node/envoy-gateway-values.yaml` | Envoy Gateway **컨트롤러** Helm 값: replicas 2, 분산 규칙, PDB minAvailable 1 (9.4에서 적용) |
 
 ### 2.2 분산 규칙 (앱 · Envoy 같음)
 
@@ -829,13 +830,6 @@ iot-ingest-dlq     0	0
 | 8장 PDB 없음 | 14건 (두 번째 drain) | 약 21초 |
 | **9장 PDB 있음** | **4건, `/`만** | 요청 사이사이 한 건씩 (연속 끊김 없음) |
 
-### 9.4 남은 4건: web 경로만 실패
-
-- 실패는 **`/`(web)만**이고 `/api`(dashboard-api)는 0건이다. Envoy가 없어서였다면 두 경로가 함께 실패한다(5 · 8장). 실패 사이에 `/api` 요청은 성공했으므로 **Envoy는 살아 있었고, Envoy가 web으로 보낸 요청 중 일부가 실패**했다.
-- 두 drain 모두 **envoy-gateway 컨트롤러(1개, PDB 없음)가 같은 drain에서 쫓겨났다** (`envoy-gateway-...-59gqx`, `-72pmc`). Envoy는 Pod 목록(엔드포인트)을 이 컨트롤러에게서 받는다. 컨트롤러가 다시 뜨는 동안에는 지워진 web Pod가 Envoy 목록에서 빠지지 않아, 그쪽으로 간 요청이 응답 없이 멈추거나(`000`) 거절됐을(`503`) 가능성이 크다.
-- 근거: 컨트롤러가 살아 있던 롤링(3.9 · 7.3 `rolling-r2`)에서는 web도 실패 0이었다. 실패는 컨트롤러가 함께 쫓겨난 drain에서만 났다.
-- 다만 api가 같은 조건에서 0건인 이유는 아직 설명하지 못한다 (4건 모두 web일 확률은 우연으로도 약 6%). **가설이므로 고쳐서 다시 재어 확인한다**: 컨트롤러를 2개 + PDB로 두어 drain 중에도 하나가 남게 한 뒤 `maint-pdb`를 다시 실행한다 (Helm 값 `deployment.replicas: 2`, `podDisruptionBudget.minAvailable: 1`). 다시 재서 0건이 나오면 원인이 확인된다.
-
 ### 9.3 다시 나누기 · 정리
 
 ```bash
@@ -865,6 +859,224 @@ sensor-worker-6c548d6b5f-jzjhv   worker2   true
 ```
 
 - 노드마다 1개씩이다. `sensor-worker-77d86b4554-pv2xb`는 종료 중인 옛 Pod다 (7.1과 같은 이유).
+
+### 9.4 남은 4건 원인 확인: 컨트롤러 2개로 다시 재기
+
+9.2에서 `/`(web)만 4건 실패했다. 원인을 **추측으로 끝내지 않고 재서 확인**한다.
+
+**무엇이 의심스러운가**
+
+- 실패는 **`/`(web)만**이고 `/api`(dashboard-api)는 0건이다. Envoy가 없어서였다면 두 경로가 함께 실패한다(5 · 8장). 실패 사이에 `/api` 요청은 성공했으므로 **Envoy는 살아 있었고, Envoy가 web으로 보낸 요청 중 일부가 실패**했다.
+- 두 drain 모두 **envoy-gateway 컨트롤러(1개, PDB 없음)가 같은 drain에서 쫓겨났다** (`envoy-gateway-...-59gqx`, `-72pmc`). Envoy는 어느 Pod로 보낼지(엔드포인트 목록)를 이 컨트롤러에게서 받는다.
+- **가설**: 컨트롤러가 다시 뜨는 동안에는 지워진 web Pod가 Envoy 목록에서 빠지지 않는다. 그쪽으로 간 요청이 응답 없이 멈추거나(`000`) 거절됐다(`503`).
+- 근거: 컨트롤러가 살아 있던 롤링(3.9 · 7.3 `rolling-r2`)에서는 web도 실패 0이었다.
+- 아직 설명 못 하는 것: 같은 조건에서 api는 왜 0건인가 (4건 모두 web일 확률은 우연으로도 약 6%).
+
+**어떻게 확인하나**
+
+| 순서 | 할 일 | 가설이 맞다면 |
+| --- | --- | --- |
+| 9.4.1 재현 | 지금 그대로(컨트롤러 1개) 한 번 더 점검하면서 **컨트롤러가 Ready인지 1초마다 기록** | 실패 시각이 **컨트롤러 Ready 0개인 구간 안**에 있다 |
+| 9.4.2 고치기 | 컨트롤러 **2개 · 노드마다 1개 · PDB minAvailable 1** (Helm 값) | drain 중에도 컨트롤러가 항상 1개 이상 Ready |
+| 9.4.3 다시 재기 | 같은 점검을 **두 번** (실패가 드물어서 한 번 0건은 우연일 수 있다) | 두 번 모두 **실패 0**, 컨트롤러 Ready 0개 구간 없음 |
+
+- 새 AWS 리소스는 없다. 바뀌는 것은 클러스터 안의 Envoy Gateway 컨트롤러 Deployment · PDB뿐이다 (Helm release `eg`).
+- simulator는 켜지 않는다 (데이터 누락은 9.2에서 이미 0으로 확인했고, 이번에 보는 것은 web 경로다).
+
+#### 9.4.0 클러스터 켜기 · 함수 다시 만들기
+
+10장에서 클러스터를 껐다면 다시 켠다. 새 터미널이면 **3.1의 함수 상자를 다시 붙여 넣는다** (`GW` · `where` · `maint` · `rebalance`).
+
+```bash
+cd ~/iot-cloud/iot-app && git pull && bash infra/step3/ec2/start-cluster.sh
+# (3.1의 상자를 여기서 다시 붙여 넣는다)
+ssh cp 'kubectl get nodes; kubectl get pdb -A'
+rebalance
+```
+
+**이렇게 보이면 성공**: 노드 3대 `Ready`, PDB 5줄(9.1과 같음), `where` 결과가 **노드마다 1개씩**.
+
+이어서 컨트롤러 감시 함수 두 개를 만든다:
+
+```bash
+# 1초마다 컨트롤러 Pod의 Ready를 기록 (cp에서 돈다). $1 = 이름표
+ctlwatch() {
+  ssh cp 'while :; do echo "$(date +%T.%3N) $(kubectl get pods -n envoy-gateway-system -l control-plane=envoy-gateway -o jsonpath="{range .items[*]}{.metadata.name}={.status.containerStatuses[0].ready} {end}")"; sleep 1; done' > "/tmp/ctl-$1.log" 2>&1 &
+  CTLW=$!
+}
+# 기록을 멈추고, 컨트롤러 Ready가 0개였던 시각과 실패 시각을 나란히 보여 준다
+ctlreport() {
+  kill "$CTLW" 2>/dev/null; wait "$CTLW" 2>/dev/null
+  echo "== 컨트롤러 Ready 0개였던 시각 ($1)"
+  grep -v '=true' "/tmp/ctl-$1.log" | awk '{print $1}' | tr '\n' ' '; echo
+  echo "== 실패 시각 ($1)"
+  grep '실패  ' "/tmp/probe-$1.log" || echo "(실패 없음)"
+}
+```
+
+아무 출력이 없으면 성공 (함수만 만들었다).
+
+- `ctlwatch`는 cp의 시계로, `probe-loop`는 WSL의 시계로 시각을 적는다. 둘 다 NTP로 맞춰져 있어 1초 안쪽으로 같다.
+- `control-plane=envoy-gateway`는 컨트롤러 Pod 라벨이다. 9.4.2 첫 명령에서 확인한다.
+
+#### 9.4.1 재현: 컨트롤러 1개 그대로 점검하며 기록
+
+```bash
+ctlwatch pdb-repro
+maint pdb-repro
+ctlreport pdb-repro
+```
+
+**이렇게 보이면 성공** (가설이 맞는 경우, 시각 · 건수는 다르다):
+
+```txt
+...
+== probe-loop 결과 (pdb-repro) ==
+...
+/api/sensors  요청 4xx · 실패 0
+/             요청 4xx · 실패 x
+...
+== 컨트롤러 Ready 0개였던 시각 (pdb-repro)
+20:05:12.104 20:05:13.381 20:05:14.655 ... 20:06:21.020 20:06:22.311 ...
+== 실패 시각 (pdb-repro)
+20:05:15.786  실패  /  000
+...
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| 컨트롤러 Ready 0개인 시각이 **drain마다 한 덩어리** | 컨트롤러가 1개뿐이라 그 노드를 비우면 새 컨트롤러가 뜰 때까지 아무도 없다 |
+| **실패 시각이 그 덩어리 안** | 가설을 뒷받침한다 → 9.4.2 |
+| 실패가 **덩어리 밖**에도 있다 | 컨트롤러와 상관없는 원인이 있다. 결과를 보내 준다 (9.4.2로 가지 않는다) |
+| 실패 0건 | 실패가 드물어 이번에는 안 났을 수 있다. 한 번 더 `maint`를 돌리거나 그대로 9.4.2로 간다 (9.4.3에서 두 번 잰다) |
+
+```bash
+rebalance
+```
+
+#### 9.4.2 고치기: 컨트롤러 2개 · 노드마다 1개 · PDB
+
+먼저 지금 상태와 값이 들어갈 자리를 확인한다:
+
+```bash
+scp infra/step3/node/envoy-gateway-values.yaml cp:k8s/
+ssh cp 'kubectl get deploy envoy-gateway -n envoy-gateway-system -o jsonpath="{.spec.replicas} {.spec.selector.matchLabels}{\"\n\"}"
+        helm get values eg -n envoy-gateway-system
+        helm template eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system -f k8s/envoy-gateway-values.yaml 2>/dev/null \
+          | grep -E "^kind: (Deployment|PodDisruptionBudget)|^  replicas:|minAvailable:|topologyKey:|nodeTaintsPolicy:|control-plane: envoy-gateway"'
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+1 {"app.kubernetes.io/instance":"eg","app.kubernetes.io/name":"gateway-helm","control-plane":"envoy-gateway"}
+USER-SUPPLIED VALUES:
+null
+kind: PodDisruptionBudget
+  minAvailable: 1
+...
+kind: Deployment
+  replicas: 2
+...
+      - topologyKey: kubernetes.io/hostname
+        nodeTaintsPolicy: Honor
+            control-plane: envoy-gateway
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| `1 {... "control-plane":"envoy-gateway"}` | 지금 1개. selector에 `control-plane: envoy-gateway`가 있어야 분산 규칙 라벨이 맞는다 (없으면 멈추고 결과를 보내 준다) |
+| `helm get values` → `USER-SUPPLIED VALUES: null` | 3.8에서 값 없이 설치했다 (이번 값이 처음) |
+| `helm template` 결과에 **PDB `minAvailable: 1`**, Deployment **`replicas: 2`**, 분산 규칙 | 값 이름이 차트와 맞다. 아무것도 안 나오면 키 이름이 틀린 것이다 (멈춘다) |
+
+적용한다. 바꾸는 동안 요청이 끊기지 않는지도 함께 본다:
+
+```bash
+bash infra/step3/check/probe-loop.sh -d 60 -l eg-upgrade -u "$GW" > /tmp/probe-eg-upgrade.log 2>&1 & P=$!
+sleep 5
+ssh cp 'helm upgrade eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system -f k8s/envoy-gateway-values.yaml
+        kubectl rollout status deploy/envoy-gateway -n envoy-gateway-system --timeout=3m
+        kubectl get pods -n envoy-gateway-system -l control-plane=envoy-gateway -o wide
+        kubectl get pdb -n envoy-gateway-system'
+wait $P; sed -n '/== probe-loop 결과/,$p' /tmp/probe-eg-upgrade.log
+```
+
+**이렇게 보이면 성공**:
+
+```txt
+Pulled: docker.io/envoyproxy/gateway-helm:v1.10.0
+Release "eg" has been upgraded. Happy Helming!
+NAME: eg
+...
+REVISION: 2
+deployment "envoy-gateway" successfully rolled out
+NAME                             READY   STATUS    RESTARTS   AGE   IP            NODE
+envoy-gateway-xxxxxxxxx-aaaaa    1/1     Running   0          30s   10.244.x.x    worker1
+envoy-gateway-xxxxxxxxx-bbbbb    1/1     Running   0          60s   10.244.x.x    worker2
+NAME                       MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
+envoy-gateway              1               N/A               1                     60s
+envoy-iot-iot-gw-cdec0639  1               N/A               1                     ...
+== probe-loop 결과 (eg-upgrade) ==
+...
+합계          요청 xxx · 실패 0
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| `REVISION: 2` | Helm release `eg`가 값과 함께 다시 배포됐다 (CRD · 다른 설정은 그대로) |
+| 컨트롤러 **2개 `1/1`, worker1 · worker2에 하나씩** | 분산 규칙대로. 한 노드를 비워도 다른 하나가 남는다 |
+| PDB **`envoy-gateway` `MIN AVAILABLE 1` · `ALLOWED 1`** | drain이 컨트롤러 2개를 한꺼번에 쫓아내지 못한다 (PDB 이름은 차트가 정한다) |
+| `eg-upgrade` **실패 0** | 컨트롤러를 바꾸는 동안에도 Envoy는 이미 받은 설정으로 계속 일한다 |
+
+- 컨트롤러 자원은 차트 기본값 그대로다 (request 100m · 256Mi, limit 1Gi). 2개가 되어 노드마다 256Mi씩 예약된다. 실측(4장 46Mi)에 맞춰 줄이는 것은 이번 확인과 섞지 않는다.
+- 여러 컨트롤러는 리더 선출로 상태 쓰기만 하나가 맡고, Envoy에게 설정을 주는 xDS 서버는 각자 돈다. 그래서 하나가 쫓겨나도 Envoy는 남은 쪽에서 설정을 받는다. **이것을 9.4.3에서 결과로 확인한다.**
+
+#### 9.4.3 다시 재기: 두 번
+
+```bash
+rebalance
+ctlwatch pdb-ha1; maint pdb-ha1; ctlreport pdb-ha1
+rebalance
+ctlwatch pdb-ha2; maint pdb-ha2; ctlreport pdb-ha2
+rebalance
+grep -E 'pdb-' ~/.iot-step3/probe-summary.txt
+```
+
+**이렇게 보이면 성공** (가설이 맞는 경우):
+
+```txt
+...
+== probe-loop 결과 (pdb-ha1) ==
+...
+/api/sensors  요청 4xx · 실패 0
+/             요청 4xx · 실패 0
+합계          요청 8xx · 실패 0
+== 컨트롤러 Ready 0개였던 시각 (pdb-ha1)
+
+== 실패 시각 (pdb-ha1)
+(실패 없음)
+...
+2026-11-2x xx:xx:xx pdb-repro  요청 8xx  실패 x
+2026-11-2x xx:xx:xx pdb-ha1  요청 8xx  실패 0
+2026-11-2x xx:xx:xx pdb-ha2  요청 8xx  실패 0
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| drain 출력에 `Cannot evict pod "envoy-gateway-..."` | 컨트롤러도 PDB 때문에 하나씩만 쫓겨났다 |
+| **컨트롤러 Ready 0개였던 시각: 빈 줄** | 점검 내내 컨트롤러가 1개 이상 살아 있었다 |
+| **두 번 모두 실패 0** | 9.2의 web 실패는 컨트롤러가 비던 시간 때문이었다 → **원인 확인, 3.10 완료 기준 충족** |
+
+#### 9.4.4 판정
+
+| 결과 | 판단 | 다음 |
+| --- | --- | --- |
+| 9.4.1 실패가 컨트롤러 0개 구간 안 + 9.4.3 두 번 모두 0건 | **가설 맞음** | 컨트롤러 2개 · PDB를 그대로 두고 10장으로 |
+| 9.4.3에서도 web 실패가 남음 | 컨트롤러와 상관없는 원인 | 실패 시각과 drain 출력을 보내 준다. web 종료 과정(preStop · nginx)을 따로 본다 |
+| 9.4.3에서 컨트롤러 Ready 0개 구간이 생김 | PDB · 분산이 컨트롤러에 안 걸림 | `kubectl get pdb -n envoy-gateway-system`, 컨트롤러 Pod 위치 확인 |
+
+끝나면 **10장 `stop-step.sh`**로 요금을 멈춘다.
+
 
 ---
 
@@ -916,6 +1128,9 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 9장 실패가 있음 | 실패 시각이 어느 drain 쪽인지 | Envoy 쪽이면 `000`, 앱 쪽이면 `503`. `kubectl get pdb -A`로 4개 모두 있었는지, `where`로 시작 때 노드마다 1개였는지 |
 | 실패가 DNS 쪽 같음 (`/api` `500`) | CoreDNS가 점검 노드에 있다가 옮겨짐 | 0장에서 본 CoreDNS 위치. worker에 있었다면 결과에 함께 적는다 (CoreDNS PDB는 이번 범위 밖) |
 | 8.1 PDB가 안 지워짐 | Envoy Gateway가 아직 반영 안 함 | 10초 더 기다린다. 남아 있으면 `kubectl get pdb -n envoy-gateway-system`의 이름으로 지운다 |
+| 9.4.2 `helm template` 결과가 비어 있음 | 차트를 못 받았거나 값 이름이 차트와 다름 | `2>/dev/null`을 빼고 다시 실행해 오류를 본다. `helm show values oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 \| grep -n -A3 -E 'replicas\|podDisruptionBudget'` |
+| 9.4.2 컨트롤러 하나가 `Pending` (`didn't match pod topology spread constraints`) | 분산 라벨이 selector와 다름 | 9.4.2 첫 명령의 selector 라벨로 `envoy-gateway-values.yaml`의 `matchLabels`를 고친다 |
+| 9.4 `ctlwatch` 기록이 비어 있음 | ssh가 바로 끊김 | `cat /tmp/ctl-<이름표>.log`로 오류 확인. 함수를 다시 붙여 넣는다 |
 
 ---
 
@@ -956,5 +1171,8 @@ SQS 메시지       본 큐 0 · DLQ 0
 | `rolling-r2` 실패 · 교체 시간 | 582건 중 0건, 19.9초 (3.9의 1개씩은 11.0 ~ 11.5초) |
 | `maint-nopdb` 실패 · 어느 drain | 682건 중 14건, 모두 worker2 drain (`503` ×6 → `000` ×8, 약 21초). worker1 drain은 0건 |
 | `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | 840건 중 **4건, 모두 `/`(web)** (`000` ×3, `503` ×1, 두 drain에서 2건씩). `/api` 0건. worker2 drain 28.7초 (PDB 대기). 빠진 seq 0 (204건), 큐 · DLQ 0. **완료 기준 미달 → 9.4** |
+| 9.4.1 `pdb-repro` (컨트롤러 1개) 실패 · 컨트롤러 Ready 0개 구간 | |
+| 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | |
+| 9.4.3 `pdb-ha1` · `pdb-ha2` (컨트롤러 2개) 실패 | |
 
 다음 단계: **3.11 전용 ServiceAccount와 최소 권한**.

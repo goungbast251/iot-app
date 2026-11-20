@@ -1,0 +1,21 @@
+# Envoy Gateway 컨트롤러 Helm 값 (step3.10 9.4)
+#   3.8에서 값 없이 설치했다 (helm install eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0).
+#   9.2 maint-pdb에서 컨트롤러(1개, PDB 없음)가 앱과 같은 drain에서 쫓겨났고, 그때만 web 경로 실패가 났다.
+#   가설: 컨트롤러가 다시 뜨는 동안 Envoy가 지워진 web Pod를 목록에서 빼지 못한다.
+#   → 컨트롤러를 2개, 노드마다 1개, PDB minAvailable 1로 두어 drain 중에도 하나가 남게 한다.
+#   적용: helm upgrade eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system -f envoy-gateway-values.yaml
+#   키 이름은 Gateway Helm Chart 값 표(deployment.replicas, deployment.pod.topologySpreadConstraints,
+#   podDisruptionBudget.minAvailable) 기준. 9.4.2에서 helm template으로 먼저 확인한다.
+deployment:
+  replicas: 2
+  pod:
+    topologySpreadConstraints:
+      - topologyKey: kubernetes.io/hostname
+        maxSkew: 1
+        whenUnsatisfiable: DoNotSchedule
+        nodeTaintsPolicy: Honor          # 앱 · Envoy와 같은 이유 (cordon된 노드 · cp를 계산에서 뺀다)
+        labelSelector:
+          matchLabels:
+            control-plane: envoy-gateway # 9.4.2 첫 명령으로 Deployment selector에 이 라벨이 있는지 확인
+podDisruptionBudget:
+  minAvailable: 1
