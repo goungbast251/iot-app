@@ -1155,6 +1155,32 @@ envoy-gateway-yyyyyyyyyy-bbbbb   1/1     Running   ...   worker2
 
 - 처음 고침 상자는 `helm upgrade` 출력을 `>/dev/null`로 버려서, 적용이 안 됐어도 알 수 없었다. 위 상자는 단계마다 숫자를 찍는다.
 
+**11/20 실제 결과**:
+
+| 회차 | 결과 | 판정 |
+| --- | --- | --- |
+| 첫 고침 상자 (`>/dev/null` 판) 뒤 확인 | `helm get values`에 `matchLabelKeys` **0**, 컨트롤러 2개 모두 **worker1** · 이름 가운데 `5465c7cc8d` 그대로 (`pdb-ha3` drain 때 옮겨진 Pod) | **적용 안 됨**. 출력을 버려서 어느 단계에서 안 됐는지는 남지 않았다 |
+| 단계별 확인 상자 | ① `1` · ② `1` · `STATUS: deployed` · `REVISION: 3` · ③ `1` · `successfully rolled out` | **적용됨** |
+
+```txt
+1
+envoy-gateway-values.yaml
+1
+STATUS: deployed
+REVISION: 3
+1
+Waiting for deployment "envoy-gateway" rollout to finish: 1 out of 2 new replicas have been updated...
+Waiting for deployment "envoy-gateway" rollout to finish: 1 old replicas are pending termination...
+deployment "envoy-gateway" successfully rolled out
+NAME                            READY   STATUS    RESTARTS   AGE   IP               NODE
+envoy-gateway-5b96d8b5b-lrt2c   1/1     Running   0          7s    10.244.235.163   worker1
+envoy-gateway-5b96d8b5b-z5xnd   1/1     Running   0          9s    10.244.189.99    worker2
+```
+
+- Pod 이름 가운데가 `5465c7cc8d` → **`5b96d8b5b`**로 바뀌었다 = 값이 들어가 Pod 모양이 바뀌었고 다시 떴다.
+- 이번에는 새 Pod끼리만 세어(`matchLabelKeys`) **worker1 · worker2에 하나씩** 놓였다. 9.4.3 · `pdb-ha3`는 이 분산이 없던 상태(둘이 한 노드)에서 잰 것이다 (PDB 덕분에 공백은 없었다).
+- 이후 9.4.5.3은 이 상태에서 `pdb-ha4`부터 잰다.
+
 #### 9.4.3 다시 재기: 두 번
 
 ```bash
@@ -1516,7 +1542,7 @@ SQS 메시지       본 큐 0 · DLQ 0
 | `maint-nopdb` 실패 · 어느 drain | 682건 중 14건, 모두 worker2 drain (`503` ×6 → `000` ×8, 약 21초). worker1 drain은 0건 |
 | `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | 840건 중 **4건, 모두 `/`(web)** (`000` ×3, `503` ×1, 두 drain에서 2건씩). `/api` 0건. worker2 drain 28.7초 (PDB 대기). 빠진 seq 0 (204건), 큐 · DLQ 0. **완료 기준 미달 → 9.4** |
 | 9.4.1 `pdb-repro2` (컨트롤러 1개) 실패 · 컨트롤러 Ready 0개 구간 | 772건 중 12건 (`/api` 5 · `/` 7, `000` ×11 · `503` ×1). 컨트롤러 공백 약 3초 · 4초, 실패는 두 drain 모두 **공백 시작 직후 시작**해 10여 초 이어짐 |
-| 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | 398건 중 0건. 컨트롤러 2개 · PDB 생성, 단 **둘 다 worker2** (`matchLabelKeys` 빠짐 → 값 고침) |
+| 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | 398건 중 0건. 컨트롤러 2개 · PDB 생성, 단 처음엔 **둘 다 worker2** (`matchLabelKeys` 빠짐) → 값 고쳐 `REVISION: 3`, **worker1 · worker2에 하나씩** |
 | 9.4.3 `pdb-ha1` · `pdb-ha2` (컨트롤러 2개) 실패 | 906건 중 **0건** · 912건 중 **2건 (`/`만, `000`)**. 컨트롤러 Ready 0개 구간 두 번 모두 없음 → 입구 전체 끊김은 해결, web만 드문 실패는 남음 |
 | 9.4.5 `pdb-ha3`~ 실패 요청의 upstream · Pod 상태 | `pdb-ha3` 968건 중 0건 (분석할 실패 없음, 수집은 정상). `pdb-ha4` · `ha5` 남음 |
 
