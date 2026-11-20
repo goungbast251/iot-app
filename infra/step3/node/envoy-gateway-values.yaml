@@ -14,6 +14,7 @@ deployment:
         maxSkew: 1
         whenUnsatisfiable: DoNotSchedule
         nodeTaintsPolicy: Honor          # 앱 · Envoy와 같은 이유 (cordon된 노드 · cp를 계산에서 뺀다)
+        matchLabelKeys: [pod-template-hash]   # 9.4.2 실측: 이것 없이 helm upgrade 하니 롤링 중 옛 Pod와 섞여 세어져 새 2개가 모두 worker2에 놓였다
         labelSelector:
           matchLabels:
             control-plane: envoy-gateway # 9.4.2 첫 명령으로 Deployment selector에 이 라벨이 있는지 확인

@@ -1098,6 +1098,36 @@ envoy-iot-iot-gw-cdec0639  1               N/A               1                  
 - 컨트롤러 자원은 차트 기본값 그대로다 (request 100m · 256Mi, limit 1Gi). 2개가 되어 노드마다 256Mi씩 예약된다. 실측(4장 46Mi)에 맞춰 줄이는 것은 이번 확인과 섞지 않는다.
 - 여러 컨트롤러는 리더 선출로 상태 쓰기만 하나가 맡고, Envoy에게 설정을 주는 xDS 서버는 각자 돈다. 그래서 하나가 쫓겨나도 Envoy는 남은 쪽에서 설정을 받는다. **이것을 9.4.3에서 결과로 확인한다.**
 
+**11/20 실제 결과**:
+
+| 확인 | 결과 | 판정 |
+| --- | --- | --- |
+| selector · 이전 값 · `helm template` | `control-plane: envoy-gateway` 있음, `USER-SUPPLIED VALUES: null`, PDB `minAvailable: 1` · `replicas: 2` · `nodeTaintsPolicy: Honor` · `topologyKey` 모두 나옴 | 정상 |
+| `helm upgrade` · rollout | `successfully rolled out`, PDB `envoy-gateway` `MIN AVAILABLE 1` · `ALLOWED 1` | 정상 |
+| `eg-upgrade` | 398건 중 **실패 0** (20:15:20 ~ 20:16:20) | 정상 |
+| 컨트롤러 위치 | 새 2개(`-7wlk2`, `-pp4qw`)가 **둘 다 worker2** | **분산 안 됨** |
+
+```txt
+NAME                             READY   STATUS        AGE     IP               NODE
+envoy-gateway-5465c7cc8d-7wlk2   1/1     Running       3s      10.244.189.125   worker2
+envoy-gateway-5465c7cc8d-pp4qw   1/1     Running       4s      10.244.189.124   worker2
+envoy-gateway-fcd656f6-64ghw     1/1     Terminating   7m16s   10.244.235.166   worker1
+envoy-gateway-fcd656f6-hhjkd     1/1     Terminating   4s      10.244.189.121   worker2
+```
+
+- **왜 둘 다 worker2인가**: 분산 규칙이 `control-plane: envoy-gateway` 라벨만으로 셌다. 롤링 중에는 worker1에 **옛 Pod**(`fcd656f6-64ghw`)가 아직 있어, 스케줄러가 "worker1에는 이미 1개"로 보고 새 Pod를 둘 다 worker2에 놓았다. 옛 Pod가 사라진 뒤에도 Kubernetes는 다시 나누지 않는다. 앱 · Envoy에 `matchLabelKeys: [pod-template-hash]`를 넣은 이유(2.2)와 같은데, 컨트롤러 값에 빠뜨렸다.
+- 그래도 PDB가 있어 9.4.3에서 컨트롤러 Ready 0개 구간은 생기지 않았다 (worker2 drain 때 하나씩만 쫓겨났다).
+- **고침**: `envoy-gateway-values.yaml`에 `matchLabelKeys: [pod-template-hash]`를 넣었다. 다시 적용하면 Pod 모양이 바뀌어 한 번 더 롤링되고, 이번에는 새 Pod끼리만 세어 노드마다 1개씩 놓인다:
+
+```bash
+git pull && scp infra/step3/node/envoy-gateway-values.yaml cp:k8s/
+ssh cp 'helm upgrade eg oci://docker.io/envoyproxy/gateway-helm --version v1.10.0 -n envoy-gateway-system -f k8s/envoy-gateway-values.yaml >/dev/null
+        kubectl rollout status deploy/envoy-gateway -n envoy-gateway-system --timeout=3m
+        sleep 5; kubectl get pods -n envoy-gateway-system -l control-plane=envoy-gateway -o wide'
+```
+
+**이렇게 보이면 성공**: `successfully rolled out` 뒤 컨트롤러 2개가 **worker1 · worker2에 하나씩** (`Terminating` 줄은 잠시 보일 수 있다).
+
 #### 9.4.3 다시 재기: 두 번
 
 ```bash
@@ -1134,6 +1164,46 @@ grep -E 'pdb-' ~/.iot-step3/probe-summary.txt
 | **컨트롤러 Ready 0개였던 시각: 빈 줄** | 점검 내내 컨트롤러가 1개 이상 살아 있었다 |
 | **두 번 모두 실패 0** | 9.2의 web 실패는 컨트롤러가 비던 시간 때문이었다 → **원인 확인, 3.10 완료 기준 충족** |
 
+**11/20 실제 결과** (컨트롤러 2개가 모두 worker2에 있던 상태에서 시작):
+
+```txt
+== probe-loop 결과 (pdb-ha1) ==
+주소      http://54.180.134.58:30080
+시간      20:23:14 ~ 20:25:32
+/api/sensors  요청 453 · 실패 0
+/             요청 453 · 실패 0
+합계          요청 906 · 실패 0
+== 컨트롤러 Ready 0개였던 시각 (pdb-ha1)
+
+== 실패 시각 (pdb-ha1)
+(실패 없음)
+...
+== probe-loop 결과 (pdb-ha2) ==
+주소      http://54.180.134.58:30080
+시간      20:26:26 ~ 20:28:46
+/api/sensors  요청 456 · 실패 0
+/             요청 456 · 실패 2
+합계          요청 912 · 실패 2
+실패 구간   20:27:41.420 ~ 20:27:43.639
+실패 코드  000 ×2
+== 컨트롤러 Ready 0개였던 시각 (pdb-ha2)
+
+== 실패 시각 (pdb-ha2)
+20:27:41.420  실패  /  000
+20:27:43.639  실패  /  000
+...
+2026-11-20 20:09:39 pdb-repro2  요청 772  실패 12
+2026-11-20 20:25:32 pdb-ha1  요청 906  실패 0
+2026-11-20 20:28:46 pdb-ha2  요청 912  실패 2
+```
+
+| 측정 | 컨트롤러 | 컨트롤러 Ready 0개 | 실패 |
+| --- | --- | --- | --- |
+| 9.2 `maint-pdb` | 1개 | (기록 안 함) | 4건, **`/`만**, 띄엄띄엄 |
+| 9.4.1 `pdb-repro2` | 1개 | 약 3초 · 4초 | **12건, 두 경로 모두, 10여 초 연속** |
+| 9.4.3 `pdb-ha1` | 2개 + PDB | **없음** | **0건** |
+| 9.4.3 `pdb-ha2` | 2개 + PDB | **없음** | **2건, `/`만**, 2초 간격 연속 (20:27:41 ~ 43) |
+
 #### 9.4.4 판정
 
 | 결과 | 판단 | 다음 |
@@ -1141,6 +1211,18 @@ grep -E 'pdb-' ~/.iot-step3/probe-summary.txt
 | 9.4.1 실패가 컨트롤러 0개 구간 안 + 9.4.3 두 번 모두 0건 | **가설 맞음** | 컨트롤러 2개 · PDB를 그대로 두고 10장으로 |
 | 9.4.3에서도 web 실패가 남음 | 컨트롤러와 상관없는 원인 | 실패 시각과 drain 출력을 보내 준다. web 종료 과정(preStop · nginx)을 따로 본다 |
 | 9.4.3에서 컨트롤러 Ready 0개 구간이 생김 | PDB · 분산이 컨트롤러에 안 걸림 | `kubectl get pdb -n envoy-gateway-system`, 컨트롤러 Pod 위치 확인 |
+
+**11/20 판정**: 실패가 **두 종류**였다.
+
+| 종류 | 모습 | 원인 | 상태 |
+| --- | --- | --- | --- |
+| ① 입구 전체가 끊김 | 두 경로 모두 10여 초 연속 `000` (9.4.1 12건) | **컨트롤러가 0개가 되는 순간** 시작. 컨트롤러 2개 + PDB로 공백을 없애자 두 번 모두 사라졌다 | **확인 · 해결** |
+| ② web만 드물게 | `/`만 1 ~ 2번 연달아 `000` (9.2 4건, `pdb-ha2` 2건) | 컨트롤러가 계속 살아 있어도 났다 → **컨트롤러와 상관없다** | **남음** |
+
+- ①은 원인이 확인됐다: 공백이 있으면(9.4.1) 실패가 공백 시작 직후에 시작했고, 공백을 없애면(9.4.3) 그 모습의 실패가 두 번 모두 없었다.
+- ②는 9.2에서 이미 보였던 모습(`/`만, `/api`는 0건)과 같다. 9.2의 4건 중 적어도 일부는 ①이 아니라 ②였을 수 있다.
+- ②는 web(nginx) 쪽만 해당한다. api(uvicorn)는 모든 측정에서 이런 실패가 0건이었다. 같은 preStop 2초인데 web만 나므로, **web Pod가 내려갈 때 nginx가 연결을 정리하는 방식**을 다음에 본다 (판정표 둘째 줄).
+- **3.10 완료 기준(실패 0)은 아직 충족하지 못했다**: `pdb-ha2` 912건 중 2건.
 
 끝나면 **10장 `stop-step.sh`**로 요금을 멈춘다.
 
@@ -1239,7 +1321,7 @@ SQS 메시지       본 큐 0 · DLQ 0
 | `maint-nopdb` 실패 · 어느 drain | 682건 중 14건, 모두 worker2 drain (`503` ×6 → `000` ×8, 약 21초). worker1 drain은 0건 |
 | `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | 840건 중 **4건, 모두 `/`(web)** (`000` ×3, `503` ×1, 두 drain에서 2건씩). `/api` 0건. worker2 drain 28.7초 (PDB 대기). 빠진 seq 0 (204건), 큐 · DLQ 0. **완료 기준 미달 → 9.4** |
 | 9.4.1 `pdb-repro2` (컨트롤러 1개) 실패 · 컨트롤러 Ready 0개 구간 | 772건 중 12건 (`/api` 5 · `/` 7, `000` ×11 · `503` ×1). 컨트롤러 공백 약 3초 · 4초, 실패는 두 drain 모두 **공백 시작 직후 시작**해 10여 초 이어짐 |
-| 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | |
-| 9.4.3 `pdb-ha1` · `pdb-ha2` (컨트롤러 2개) 실패 | |
+| 9.4.2 `eg-upgrade` 실패 · 컨트롤러 위치 | 398건 중 0건. 컨트롤러 2개 · PDB 생성, 단 **둘 다 worker2** (`matchLabelKeys` 빠짐 → 값 고침) |
+| 9.4.3 `pdb-ha1` · `pdb-ha2` (컨트롤러 2개) 실패 | 906건 중 **0건** · 912건 중 **2건 (`/`만, `000`)**. 컨트롤러 Ready 0개 구간 두 번 모두 없음 → 입구 전체 끊김은 해결, web만 드문 실패는 남음 |
 
 다음 단계: **3.11 전용 ServiceAccount와 최소 권한**.
