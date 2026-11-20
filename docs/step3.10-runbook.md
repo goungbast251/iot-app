@@ -17,7 +17,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
 - 새 AWS 리소스는 없다. simulator는 **4장 · 9장에서만** 켜고 바로 끈다. 끝나면 **10장 `stop-step.sh`** 로 요금을 멈춘다.
 
-> **3~8장 출력은 11/20 실제 결과다.** 9장부터는 예상 출력이다 (EnvoyProxy 설정은 Envoy Gateway v1.10.0 CRD 스키마로 검사했다). **requests · limits 값은 4장 실측으로 정했다** (6장). 남은 장은 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
+> **3~10장 출력은 모두 11/20 실제 결과다.** 9장 `maint-pdb`에서 web 경로 4건 실패가 남아 9.4에서 원인을 확인한다. **requests · limits 값은 4장 실측으로 정했다** (6장).<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
 
 ---
 
@@ -737,10 +737,10 @@ poddisruptionbudget.policy/sensor-worker created
 ...
 envoyproxy.gateway.envoyproxy.io/iot-proxy configured
 NAMESPACE              NAME                        MIN AVAILABLE   MAX UNAVAILABLE   ALLOWED DISRUPTIONS   AGE
-envoy-gateway-system   envoy-iot-iot-gw-cdec0639   1               N/A               1                     8s
-iot                    dashboard-api               1               N/A               1                     10s
-iot                    sensor-worker               1               N/A               1                     10s
-iot                    web                         1               N/A               1                     10s
+envoy-gateway-system   envoy-iot-iot-gw-cdec0639   1               N/A               1                     11s
+iot                    dashboard-api               1               N/A               1                     12s
+iot                    sensor-worker               1               N/A               1                     12s
+iot                    web                         1               N/A               1                     12s
 kube-system            calico-kube-controllers     N/A             1                 1                     21h
 ```
 
@@ -761,43 +761,80 @@ sleep 20; pkill -f 'python -m sim'; END=$(date +%H:%M:%S); echo "simulator 끔 $
 for q in iot-ingest-queue iot-ingest-dlq; do v=$(aws sqs get-queue-attributes --queue-url "$(aws sqs get-queue-url --queue-name $q --query QueueUrl --output text | tr -d '\r')" --attribute-names ApproximateNumberOfMessages ApproximateNumberOfMessagesNotVisible --query 'Attributes.[ApproximateNumberOfMessages,ApproximateNumberOfMessagesNotVisible]' --output text | tr -d '\r'); printf '%-18s %s\n' "$q" "$v"; done
 ```
 
-**이렇게 보이면 성공**:
+**11/20 실제 결과** (길어서 줄임):
 
 ```txt
-== drain worker1  17:50:05
+== drain worker1  19:24:11
 node/worker1 cordoned
-evicting pod iot/dashboard-api-zzzzzzzzz-aaaaa
+evicting pod local-path-storage/local-path-provisioner-54745b98cf-m75hk
+evicting pod envoy-gateway-system/envoy-gateway-fcd656f6-59gqx
+evicting pod envoy-gateway-system/envoy-iot-gw-655764c76-zg4mq
+evicting pod iot/dashboard-api-ff9946bc8-rb7d2
+evicting pod iot/sensor-worker-77d86b4554-hjk8w
+evicting pod iot/web-77d6558ff4-mlj5r
+evicting pod kube-system/coredns-589f44dc88-z5hcz
+evicting pod kube-system/metrics-server-64cf6c55d8-p2sxp
 ...
 node/worker1 drained
-real	0m1x.xs
+real	0m13.199s
 ...
-== drain worker2  17:51:10
-node/worker2 cordoned
-evicting pod iot/dashboard-api-zzzzzzzzz-bbbbb
-evicting pod iot/dashboard-api-zzzzzzzzz-ccccc
-error when evicting pods/"dashboard-api-zzzzzzzzz-ccccc" -n "iot" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+== drain worker2  19:25:0x
 ...
-pod/dashboard-api-zzzzzzzzz-ccccc evicted
+error when evicting pods/"envoy-iot-gw-655764c76-k6tvb" -n "envoy-gateway-system" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+error when evicting pods/"dashboard-api-ff9946bc8-b2sqw" -n "iot" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+error when evicting pods/"sensor-worker-77d86b4554-wt6vm" -n "iot" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+error when evicting pods/"web-77d6558ff4-xpnp5" -n "iot" (will retry after 5s): Cannot evict pod as it would violate the pod's disruption budget.
+pod/envoy-gateway-fcd656f6-72pmc evicted
+pod/web-77d6558ff4-ztpkq evicted
+pod/dashboard-api-ff9946bc8-8grb8 evicted
+...
+pod/web-77d6558ff4-xpnp5 evicted
+pod/dashboard-api-ff9946bc8-b2sqw evicted
+pod/sensor-worker-77d86b4554-wt6vm evicted
+pod/envoy-iot-gw-655764c76-k6tvb evicted
 node/worker2 drained
-real	0m3x.xs
+real	0m28.681s
 ...
+19:24:15.786  실패  /  000
+19:24:18.007  실패  /  000
+19:25:16.557  실패  /  503
+19:25:18.759  실패  /  000
 == probe-loop 결과 (maint-pdb) ==
-/api/sensors  요청 xxx · 실패 0
-/             요청 xxx · 실패 0
-합계          요청 xxx · 실패 0
-simulator 끔 17:52:30
+주소      http://43.203.233.250:30080
+시간      19:24:06 ~ 19:26:20
+/api/sensors  요청 420 · 실패 0
+/             요청 420 · 실패 4
+합계          요청 840 · 실패 4
+실패 구간   19:24:15.786 ~ 19:25:18.759
+실패 코드  000 ×3  503 ×1
+simulator 끔 19:26:42
+구간 19:23:43 ~ 19:26:42 (179초)  테이블 iot_sensor_readings
 ...
-합계 xxx건 · 빠진 seq 0
+합계 204건 · 빠진 seq 0
 iot-ingest-queue   0	0
 iot-ingest-dlq     0	0
 ```
 
-| 보이는 것 | 뜻 |
-| --- | --- |
-| **`Cannot evict pod as it would violate the pod's disruption budget`** | 두 번째 Pod는 첫 번째의 대체 Pod가 worker1에서 Ready가 될 때까지 기다렸다. **실패가 아니다** (drain이 5초마다 다시 시도) |
-| worker2 drain `real`이 길어짐 | 기다린 만큼. 점검은 조금 느려지고 서비스는 끊기지 않는다 |
-| **`실패 0`** | 노드 두 대를 차례로 비우는 동안 밖에서 본 요청이 하나도 실패하지 않았다. **3.10 완료 기준** |
-| **`빠진 seq 0`**, 큐 · DLQ 0 | sensor-worker 2개가 모두 옮겨지는 동안에도 데이터가 빠지지 않았다 |
+| 보이는 것 | 뜻 | 판정 |
+| --- | --- | --- |
+| **`Cannot evict pod ... disruption budget`** (Envoy · api · worker · web 모두) | 두 번째 Pod는 대체 Pod가 worker1에서 Ready가 될 때까지 기다렸다 (5초마다 다시 시도) | PDB 정상 |
+| worker2 drain `real` **28.7초** (PDB 없음 15.2초) | 기다린 만큼 길어졌다 | 정상 |
+| `/api/sensors` **실패 0** (420건) | api는 두 drain 내내 끊기지 않았다 | 정상 |
+| `/` **실패 4** (420건) | 두 drain 모두에서 **web 경로만** 2건씩 실패 (`000` 3, `503` 1) | **완료 기준(실패 0) 미달** → 9.4 |
+| 빠진 seq **0** (204건), 큐 · DLQ **0** | sensor-worker 2개가 옮겨지는 동안 데이터가 빠지지 않았다 | 정상 |
+
+| 비교 | 실패 | 끊긴 시간 |
+| --- | --- | --- |
+| 5장 기준선 (1개씩) | 13건 (두 drain 모두) | 약 26초 |
+| 8장 PDB 없음 | 14건 (두 번째 drain) | 약 21초 |
+| **9장 PDB 있음** | **4건, `/`만** | 요청 사이사이 한 건씩 (연속 끊김 없음) |
+
+### 9.4 남은 4건: web 경로만 실패
+
+- 실패는 **`/`(web)만**이고 `/api`(dashboard-api)는 0건이다. Envoy가 없어서였다면 두 경로가 함께 실패한다(5 · 8장). 실패 사이에 `/api` 요청은 성공했으므로 **Envoy는 살아 있었고, Envoy가 web으로 보낸 요청 중 일부가 실패**했다.
+- 두 drain 모두 **envoy-gateway 컨트롤러(1개, PDB 없음)가 같은 drain에서 쫓겨났다** (`envoy-gateway-...-59gqx`, `-72pmc`). Envoy는 Pod 목록(엔드포인트)을 이 컨트롤러에게서 받는다. 컨트롤러가 다시 뜨는 동안에는 지워진 web Pod가 Envoy 목록에서 빠지지 않아, 그쪽으로 간 요청이 응답 없이 멈추거나(`000`) 거절됐을(`503`) 가능성이 크다.
+- 근거: 컨트롤러가 살아 있던 롤링(3.9 · 7.3 `rolling-r2`)에서는 web도 실패 0이었다. 실패는 컨트롤러가 함께 쫓겨난 drain에서만 났다.
+- 다만 api가 같은 조건에서 0건인 이유는 아직 설명하지 못한다 (4건 모두 web일 확률은 우연으로도 약 6%). **가설이므로 고쳐서 다시 재어 확인한다**: 컨트롤러를 2개 + PDB로 두어 drain 중에도 하나가 남게 한 뒤 `maint-pdb`를 다시 실행한다 (Helm 값 `deployment.replicas: 2`, `podDisruptionBudget.minAvailable: 1`). 다시 재서 0건이 나오면 원인이 확인된다.
 
 ### 9.3 다시 나누기 · 정리
 
@@ -806,7 +843,28 @@ rebalance
 cat ~/.iot-step3/probe-summary.txt | grep -E 'maint|rolling-r2|top-load'
 ```
 
-**이렇게 보이면 성공**: 노드마다 1개씩, 요약에 `top-load` · `maint-base` · `rolling-r2` · `maint-nopdb` · `maint-pdb` 줄.
+**이렇게 보이면 성공** (`where`와 요약 부분):
+
+```txt
+pod "envoy-iot-gw-655764c76-2k7mq" deleted from envoy-gateway-system namespace
+deployment "envoy-iot-gw" successfully rolled out
+web-6c5db66ccc-xlpg4             worker1   true
+web-6c5db66ccc-mpzw8             worker2   true
+dashboard-api-5689ff8c-q6ssg     worker1   true
+dashboard-api-5689ff8c-lgmfh     worker2   true
+envoy-iot-gw-655764c76-9f4v2   worker1   true
+sensor-worker-6c548d6b5f-6vd94   worker1   true
+sensor-worker-77d86b4554-pv2xb   worker1   true
+envoy-iot-gw-655764c76-zkhlb   worker2   true
+sensor-worker-6c548d6b5f-jzjhv   worker2   true
+2026-11-20 18:39:38 top-load  요청 1334  실패 0
+2026-11-20 18:44:03 maint-base  요청 664  실패 13
+2026-11-20 19:10:37 rolling-r2  요청 582  실패 0
+2026-11-20 19:13:56 maint-nopdb  요청 682  실패 14
+2026-11-20 19:26:20 maint-pdb  요청 840  실패 4
+```
+
+- 노드마다 1개씩이다. `sensor-worker-77d86b4554-pv2xb`는 종료 중인 옛 Pod다 (7.1과 같은 이유).
 
 ---
 
@@ -817,7 +875,21 @@ cd ~/iot-cloud/iot-app
 bash infra/step3/stop-step.sh
 ```
 
-**이렇게 보이면 성공** (끝 부분): `EBS 볼륨 3개 · 90GB`, `Elastic IP 0개`, `NAT Gateway 0개`, `Load Balancer 0개`, `SQS 메시지 본 큐 0 · DLQ 0`, **`끝: 시간당 요금 없음`**.
+**이렇게 보이면 성공** (끝 부분):
+
+```txt
+== 3/4 EC2 정지 (worker → cp)
+stopped: worker1 · worker2
+stopped: cp
+
+== 4/4 남은 요금 점검 (리전 ap-northeast-2)
+EBS 볼륨         3개 · 90GB   (정지해도 과금. 지우는 것은 3.14)
+Elastic IP       0개           (0이어야 함)
+NAT Gateway      0개           (0이어야 함)
+Load Balancer    0개           (0이어야 함, step3는 NodePort)
+SQS 메시지       본 큐 0 · DLQ 0
+끝: 시간당 요금 없음. 남는 것은 EBS 90GB 저장 요금뿐이다.
+```
 
 - 노드가 꺼졌다 켜지면 Pod가 다시 배치된다. 다음에 켰을 때 몰려 있으면 `rebalance` 한 번.
 - metrics-server · PDB · 분산 규칙은 etcd에 있으므로 그대로 돌아온다.
@@ -883,6 +955,6 @@ bash infra/step3/stop-step.sh
 | `maint-base` 실패 · 어느 drain | 664건 중 13건 (`000` ×11, `503` ×2). worker1 drain(Envoy만) 7건 약 16초, worker2 drain(앱 3개 + Envoy) 6건 약 10초 |
 | `rolling-r2` 실패 · 교체 시간 | 582건 중 0건, 19.9초 (3.9의 1개씩은 11.0 ~ 11.5초) |
 | `maint-nopdb` 실패 · 어느 drain | 682건 중 14건, 모두 worker2 drain (`503` ×6 → `000` ×8, 약 21초). worker1 drain은 0건 |
-| `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | |
+| `maint-pdb` 실패 · worker2 drain 시간 · 빠진 seq | 840건 중 **4건, 모두 `/`(web)** (`000` ×3, `503` ×1, 두 drain에서 2건씩). `/api` 0건. worker2 drain 28.7초 (PDB 대기). 빠진 seq 0 (204건), 큐 · DLQ 0. **완료 기준 미달 → 9.4** |
 
 다음 단계: **3.11 전용 ServiceAccount와 최소 권한**.
