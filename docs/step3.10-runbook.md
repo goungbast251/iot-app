@@ -933,6 +933,20 @@ ctlreport() {
 
 > **11/20 첫 시도(`pdb-repro`)는 측정이 안 됐다.** `maint` 끝에 `-bash: kill: (29644) - No such process`가 나오고 `probe-loop 결과`가 없었다 = `probe-loop`가 시작하지 못했다. 클러스터를 다시 켜 공인 IP가 바뀌었는데 `GW`가 옛 주소였을 가능성이 크다. 컨트롤러 기록은 남았다: Ready 0개였던 시각은 **19:50:38 ~ 19:50:41**(worker1 drain), **19:51:35 ~ 19:51:38**(worker2 drain), 각각 **약 3 ~ 4초**. (그때는 `TZ`가 없어 UTC `10:50:38`로 찍혔다.) 아래는 `GW`를 다시 만든 뒤 이름표 `pdb-repro2`로 다시 잰다.
 
+**다시 하는 순서** (같은 터미널에서 차례로):
+
+| 순서 | 할 일 | 이렇게 보이면 성공 |
+| --- | --- | --- |
+| 0 | (클러스터가 꺼져 있을 때만) `cd ~/iot-cloud/iot-app && git pull && bash infra/step3/ec2/start-cluster.sh` | 노드 표, 보안 그룹이 지금 내 IP로 바뀜 |
+| 1 | **3.1 상자 전체**를 다시 붙여 넣는다 (`GW`를 새 IP로, `maint`에 시작 실패 검사) | 새 worker1 IP의 `http://...:30080` 한 줄 (`43.203.233.250`이 아니어야 함) |
+| 2 | **9.4.0의 `ctlwatch` · `ctlreport` 상자**를 다시 붙여 넣는다 (한국 시각, 측정 안 됨 검사) | 출력 없음 |
+| 3 | `curl -s -o /dev/null -m 3 -w "$GW → %{http_code}\n" "$GW/api/sensors"` | 끝에 **`→ 200`** (아니면 멈추고 결과를 보낸다) |
+| 4 | `rebalance` (지난번 점검으로 모두 worker1에 몰려 있다) | 앱 3개 · Envoy가 노드마다 1개씩, 모두 `true` |
+| 5 | 아래 상자 (약 2분 30초) | `== probe-loop 결과 (pdb-repro2) ==` · `컨트롤러 Ready 0개였던 시각` · `실패 시각`이 **모두** 나온다 |
+| 6 | `rebalance` | 노드마다 1개씩 |
+
+- 5에서 `probe-loop 시작 실패`나 `측정 안 됨`이 나오면 1부터 다시 한다.
+
 ```bash
 ctlwatch pdb-repro2
 maint pdb-repro2
