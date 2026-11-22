@@ -71,9 +71,9 @@
 | --- | --- | --- |
 | **chart가 열어 두지 않은 필드 고치기** | 우리 chart는 우리가 만든다 → 필요한 값은 values로 연다. **남의 chart**(Envoy Gateway)는 이미 values로 충분했다 (3.10 `envoy-gateway-values.yaml`) | 꼭 필요하면 Helm 4 post-renderer 플러그인 (안 씀) |
 | **원본 YAML을 손대지 않고 덮어쓰기** | Calico manifest는 원본에서 두 곳만 고쳤다(3.4). Kustomize라면 patch로 할 수 있었다 | 3.4처럼 원본을 복사해 고치고 `[iot step3]` 주석으로 표시 (이미 그렇게 함). 앱 배포와는 상관없다 |
-| **설정 변경 → 자동 재시작** | `web-nginx-template` ConfigMap · `iot-app-config`가 바뀌어도 Pod는 그대로다 | Deployment에 `checksum/config: {{ include ... | sha256sum }}` 주석 (3.13) |
+| **설정 변경 → 자동 재시작** | `web-nginx-template` ConfigMap · `iot-app-config`가 바뀌어도 Pod는 그대로다 | Deployment에 `checksum/config: {{ include ... \| sha256sum }}` 주석 (3.13) |
 | **CRD 업그레이드** | chart의 `crds/` 폴더는 처음 설치 때만 들어가고 업그레이드되지 않는다 | 우리 chart에는 CRD가 없다 (Gateway API CRD는 Envoy Gateway가 설치). 걸리지 않는다 |
-| **템플릿이 읽기 어렵다** | `{{- include "iot.labels" . | nindent 4 }}` 같은 줄이 생긴다. 들여쓰기 실수가 렌더링해야 보인다 | `helm lint` + `helm template | kubeconform` 로 매번 확인 (3.13) |
+| **템플릿이 읽기 어렵다** | `{{- include "iot.labels" . \| nindent 4 }}` 같은 줄이 생긴다. 들여쓰기 실수가 렌더링해야 보인다 | `helm lint` + `helm template \| kubeconform` 로 매번 확인 (3.13) |
 | **release 상태가 클러스터 Secret에 있다** | `sh.helm.release.v1.iot.v1` 같은 Secret이 생긴다. 클러스터를 지우면 기록도 사라진다 | 진실은 Git(chart + values). release는 "지금 무엇이 깔렸나" 기록용 |
 | **이미 있는 리소스는 바로 설치 못 함** | 3.11까지 `kubectl apply`로 만든 Deployment 등이 있다 → 그냥 `helm install`하면 `invalid ownership metadata`로 거절 | **`--take-ownership`**(Helm 3.17+)으로 기존 리소스를 지우지 않고 넘겨받는다 → 중단 없이 전환 (3.13) |
 
@@ -135,7 +135,7 @@
 | chart에 넣는 것 | 앱 3개 Deployment · Service, ConfigMap 2개(`iot-app-config`, `web-nginx-template`), **SA 4개**(3.11, 순서 문제 해결), PDB 3개, verify Job 틀, (선택) Gateway · HTTPRoute |
 | chart 밖에 두는 것 (11/18 결정 그대로) | PVC `verify-results`, Secret 3개, ConfigMap `iot-aws` → `kubectl`로 직접. chart는 이름으로만 참조 |
 | values로 여는 것 | 이미지 · 태그, replicas, resources, probe 시간, 롤링 값, preStop, topologySpread, Secret 이름 · 사용 여부, PVC 이름 |
-| 확인 | `helm lint`, `helm template | kubeconform`, **원시 매니페스트와 렌더링 결과 diff**(같아야 한다) |
+| 확인 | `helm lint`, `helm template \| kubeconform`, **원시 매니페스트와 렌더링 결과 diff**(같아야 한다) |
 | 전환 | `helm install --take-ownership` 으로 **기존 리소스를 지우지 않고** 넘겨받기, `probe-loop` 로 **실패 0** 확인 |
 | 운영 | `helm upgrade`(값 하나 바꾸기) → `helm history` → `helm rollback` → 같은 시나리오 **16/16** |
 | 3.13에서 먼저 확인할 것 | Helm 4는 새 release를 server-side apply로 올린다. `kubectl apply`(client-side)로 만든 리소스를 넘겨받을 때 필드 소유자 충돌이 나는지 → 렌더링 diff가 0이면 충돌할 값이 없다. 나면 그 출력을 기록하고 해결 |
