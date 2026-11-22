@@ -818,7 +818,7 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 측정 도구 | `probe-loop.sh` · `check-seq.py` · `top-sample.sh` · `envoy-why.py` | + **`sa-check.sh`** |
 | AWS | 변화 없음 | 변화 없음 |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과
 
 | 항목 | 결과 |
 | --- | --- |
@@ -831,5 +831,6 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 6 · 8장 IMDS v1 · v2 · SDK (api · worker) | 둘 다 v1 `401`, v2 PUT `응답 없음`, SDK(키 뺌) `없음` |
 | 9장 verify SA · 토큰 · 결과 | SA `verify`, 토큰 없음, IMDS 같음, Job `Complete`(종료 코드 0 = 16/16), 결과 파일 `verify-20261122T115137Z.log` |
 | 10장 `FailedCreate` · 옛 Pod 유지 · 화면 | `serviceaccount "web-typo" not found`, 옛 Pod 2개 Running, `/ → 200`, undo 후 SA `web` |
+| 11장 요금 멈추기 | (화면 없음, 실행 후 채움) |
 
 다음 단계: **3.12 Helm chart** (SA도 chart 안에 넣어 Deployment와 함께 배포).
