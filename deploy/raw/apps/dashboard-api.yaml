@@ -40,6 +40,10 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: dashboard-api
+      # step3.11: 전용 SA (deploy/raw/01-serviceaccounts.yaml). Kubernetes API를 안 쓰므로 토큰을 넣지 않는다
+      #   SA에도 false를 적었지만 Pod에도 적는다 (Pod 값이 우선. SA 설정이 바뀌어도 이 Pod에는 토큰이 안 들어간다)
+      serviceAccountName: dashboard-api
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         seccompProfile:

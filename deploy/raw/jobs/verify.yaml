@@ -24,6 +24,10 @@ spec:
         app.kubernetes.io/part-of: iot
     spec:
       restartPolicy: Never
+      # step3.11: 전용 SA (deploy/raw/01-serviceaccounts.yaml). Kubernetes API를 안 쓰므로 토큰을 넣지 않는다
+      #   SA에도 false를 적었지만 Pod에도 적는다 (Pod 값이 우선. SA 설정이 바뀌어도 이 Pod에는 토큰이 안 들어간다)
+      serviceAccountName: verify
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true          # 이미지 USER 10001 (iot-simulator:step3. :step2는 root라 여기서 거부된다)
         fsGroup: 10001              # 인증서 Secret 파일을 그룹 10001로 → UID 10001이 개인 키를 읽을 수 있게
