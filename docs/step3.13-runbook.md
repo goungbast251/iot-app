@@ -321,11 +321,21 @@ NAME    NAMESPACE   REVISION   UPDATED   STATUS   CHART   APP VERSION
 - **`Error` 줄이 없다** = 서버가 받아들인다. 특히 **`conflict`** 가 없다 (Helm 4는 server-side apply로 올린다. 같은 필드를 다른 값으로 가진 주인이 있으면 여기서 `conflict with "kubectl-client-side-apply"`가 난다 → 12장).
 - `STATUS: pending-install`은 dry-run이라서다. **`helm list -n iot`가 비어 있다** = 아무것도 만들지 않았다.
 
+> **실제 (11/22): 5.2는 통과했지만 6장에서 HTTPRoute `conflict`가 났다.** `helm install --dry-run=server`는 server-side apply 충돌까지는 잡지 못한다. 충돌은 아래처럼 `kubectl`로 Helm과 같은 주인 이름(`helm`)을 써서 미리 볼 수 있다 (아무것도 바꾸지 않는다):
+>
+> ```bash
+> ssh cp 'helm template iot k8s/charts/iot-app -n iot | kubectl apply --server-side --field-manager=helm --dry-run=server -f - 2>&1 | grep -E "^- |conflict"'
+> ```
+>
+> 아무것도 안 나오면 충돌 없음. `- .spec.parentRefs` 같은 줄이 나오면 6.2의 방법(`--force-conflicts`)을 처음부터 쓴다.
+
 ---
 
 ## 6. 넘겨받기: `helm install --take-ownership`
 
-요청을 보내면서 넘겨받는다. 앱 3개가 한 번 롤링된다 (2.4):
+요청을 보내면서 넘겨받는다. 앱 3개가 한 번 롤링된다 (2.4).
+
+> **실제 (11/22)는 두 번에 걸쳐 넘겨받았다.** 첫 실행(아래 상자)이 HTTPRoute의 필드 2개에서 `conflict`로 멈췄다 → 6.1에서 상태 · 충돌 필드를 확인 → 6.2에서 `helm upgrade --take-ownership --force-conflicts`로 마저 넘겨받았다. **두 번 모두 요청 실패 0.** 그래서 release 번호가 하나씩 밀린다 (넘겨받기 REVISION **2**, upgrade **3**, rollback **4**).
 
 ```bash
 bash infra/step3/check/probe-loop.sh -d 150 -l helm-take -u "$GW" > /tmp/probe-helm-take.log 2>&1 & P=$!
@@ -336,7 +346,7 @@ grep '실패  ' /tmp/probe-helm-take.log | head -n 20
 sed -n '/== probe-loop 결과/,$p' /tmp/probe-helm-take.log
 ```
 
-**이렇게 보이면 성공**:
+**이렇게 보이면 성공** (충돌이 없을 때):
 
 ```txt
 NAME: iot
@@ -362,7 +372,95 @@ probe-loop 끝날 때까지 기다림...
 
 > **`--rollback-on-failure`는 여기서 쓰지 않는다.** install에서 이 옵션은 실패하면 release를 **uninstall** 한다 → 방금 넘겨받은 앱 · SA · ConfigMap · Gateway까지 **지운다**.
 
-### 6.1 넘겨받은 표시
+**실제 결과 (11/22 첫 실행)**: 1초 만에 멈췄다.
+
+```txt
+Error: INSTALLATION FAILED: conflict occurred while applying object iot/iot gateway.networking.k8s.io/v1, Kind=HTTPRoute: Apply failed with 2 conflicts: conflicts with "kubectl-client-side-apply" using gateway.networking.k8s.io/v1:
+
+real    0m0.952s
+== probe-loop 결과 (helm-take) ==
+시간      22:26:15 ~ 22:28:45
+/api/sensors  요청 379 · 실패 0
+/             요청 379 · 실패 0
+합계          요청 758 · 실패 0
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| **`conflict ... HTTPRoute`** · `2 conflicts with "kubectl-client-side-apply"` | Helm 4는 server-side apply로 넣는다. HTTPRoute의 필드 2개는 예전 `kubectl apply`가 주인이라 Helm이 가져가지 않고 멈췄다 |
+| `real` 1초 | 롤링을 기다리기 전에 멈췄다. 하지만 HTTPRoute보다 **먼저 넣는 것(Deployment 등)은 이미 들어갔다** → 앱 3개 롤링은 이때 일어났다 |
+| 요청 758 · **실패 0** | 멈췄어도 사이트는 그대로. `--rollback-on-failure`를 안 붙였으므로 **지워진 것도 없다** |
+
+### 6.1 실패 뒤 상태 · 충돌 필드 확인 (바꾸는 것 없음)
+
+```bash
+ssh cp 'helm status iot -n iot 2>&1 | grep -E "^(STATUS|REVISION|Error)"
+        kubectl get secret -n iot -l owner=helm
+        kubectl get deploy -n iot -o custom-columns=NAME:.metadata.name,READY:.status.readyReplicas,MANAGED:.metadata.labels.app\.kubernetes\.io/managed-by,CHECKSUM:.spec.template.metadata.annotations.checksum/config
+        helm template iot k8s/charts/iot-app -n iot --show-only templates/gateway.yaml | kubectl apply --server-side --field-manager=helm --dry-run=server -f - 2>&1 | grep -E "^- |conflict"'
+```
+
+**실제 결과**:
+
+```txt
+STATUS: failed
+REVISION: 1
+NAME                        TYPE                 DATA   AGE
+sh.helm.release.v1.iot.v1   helm.sh/release.v1   1      6m38s
+NAME            READY   MANAGED   CHECKSUM
+dashboard-api   2       <none>    d56a0f44cd4b28987f4c686fe47e51fb4ab62bc75a598116d722376cdf9637d5
+sensor-worker   2       <none>    d56a0f44cd4b28987f4c686fe47e51fb4ab62bc75a598116d722376cdf9637d5
+web             2       <none>    1fe6d83dad688338b3a6c2d962a9df69f9e1e16b309290f2d918ce97b157e9c8
+error: Apply failed with 2 conflicts: conflicts with "kubectl-client-side-apply" using gateway.networking.k8s.io/v1:
+- .spec.parentRefs
+- .spec.rules
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| **`STATUS: failed` · `REVISION: 1`**, Secret `v1` | 실패한 release 기록이 남았다 → 같은 이름으로 `helm install`은 다시 못 한다. **`helm upgrade`로 이어 간다** |
+| Deployment에 **checksum이 이미 있다**, MANAGED `<none>` | 값(롤링)은 이미 들어갔고, Helm 소유 표시(라벨 · 주석)는 붙기 전에 멈췄다 |
+| 충돌 필드 **`.spec.parentRefs` · `.spec.rules`** | Gateway API에서 이 둘은 **목록 전체가 값 하나**(atomic list)다. 클러스터 값에는 서버가 채운 기본값(`group` · `kind` · `weight` 등)이 들어 있고 chart가 보내는 값에는 없어서 "다른 값"으로 본다. 넣은 뒤에는 같은 기본값이 다시 채워지므로 **결과는 같다** (4.1 diff에서 HTTPRoute 차이 0) |
+
+> Helm 4에는 `helm list -a`가 없다 (`unknown shorthand flag: 'a'`). 실패한 release는 `helm status iot -n iot`로 본다.
+
+### 6.2 다시 넘겨받기: `helm upgrade --take-ownership --force-conflicts`
+
+`--force-conflicts` = 충돌한 필드의 **주인을 Helm으로 바꾼다** (값은 chart 값 = 지금 값과 같다):
+
+```bash
+bash infra/step3/check/probe-loop.sh -d 150 -l helm-take2 -u "$GW" > /tmp/probe-helm-take2.log 2>&1 & P=$!
+sleep 5
+ssh cp 'time helm upgrade iot k8s/charts/iot-app -n iot --take-ownership --force-conflicts --wait --timeout 5m 2>&1 | grep -E "^(Release|STATUS|REVISION|Error)"'
+echo "probe-loop 끝날 때까지 기다림..."; wait $P
+grep '실패  ' /tmp/probe-helm-take2.log | head -n 20
+sed -n '/== probe-loop 결과/,$p' /tmp/probe-helm-take2.log
+```
+
+**실제 결과**:
+
+```txt
+Release "iot" has been upgraded. Happy Helming!
+STATUS: deployed
+REVISION: 2
+
+real    0m1.273s
+== probe-loop 결과 (helm-take2) ==
+시간      22:47:03 ~ 22:49:33
+/api/sensors  요청 369 · 실패 0
+/             요청 369 · 실패 0
+합계          요청 738 · 실패 0
+```
+
+| 보이는 것 | 뜻 |
+| --- | --- |
+| **`STATUS: deployed` · `REVISION: 2`** | 넘겨받기 끝. 실패한 REVISION 1 위에 새 번호로 쌓였다 |
+| `real` 1.3초 | checksum은 첫 실행 때 이미 들어가 **롤링이 없었다**. 소유 표시만 붙였다 |
+| 요청 738 · **실패 0** | 첫 실행(758 · 0)과 합쳐 넘겨받는 내내 무중단 |
+
+> 처음부터 6장 install에 `--force-conflicts`를 붙였다면 한 번에 끝났다 (5.2 아래 확인 명령에서 충돌이 보일 때).
+
+### 6.3 넘겨받은 표시
 
 ```bash
 ssh cp 'helm list -n iot
@@ -375,7 +473,7 @@ ssh cp 'helm list -n iot
 
 ```txt
 NAME   NAMESPACE   REVISION   UPDATED   STATUS     CHART           APP VERSION
-iot    iot         1          ...       deployed   iot-app-0.1.0   step2.4
+iot    iot         2          ...       deployed   iot-app-0.1.0   step2.4
 KIND                    NAME                 MANAGED-BY   RELEASE
 Deployment              dashboard-api        Helm         iot
 Deployment              sensor-worker        Helm         iot
@@ -394,7 +492,8 @@ Gateway                 iot-gw               Helm         iot
 HTTPRoute               iot                  Helm         iot
 EnvoyProxy              iot-proxy            Helm         iot
 NAME                        TYPE                 DATA   AGE
-sh.helm.release.v1.iot.v1   helm.sh/release.v1   1      1m
+sh.helm.release.v1.iot.v1   helm.sh/release.v1   1      2xm
+sh.helm.release.v1.iot.v2   helm.sh/release.v1   1      1m
 kubectl-client-side-apply Update
 kube-controller-manager Update
 kubectl-rollout Update
@@ -405,7 +504,7 @@ helm Apply
 | --- | --- |
 | chart 안 18개 **`Helm` · `iot`** | 넘겨받았다 (Helm이 라벨 · 주석을 붙였다) |
 | `iot-aws` · `default` SA · `kube-root-ca.crt` **`<none>`** | chart 밖은 그대로 (`kube-root-ca.crt`는 Kubernetes가 네임스페이스마다 만든다) |
-| Secret **`sh.helm.release.v1.iot.v1`** | release 기록. REVISION마다 하나씩 생긴다 |
+| Secret **`sh.helm.release.v1.iot.v1` · `v2`** | release 기록. REVISION마다 하나씩 생긴다 (`v1` = 실패한 첫 실행, `v2` = 6.2) |
 | managedFields **`helm Apply`** | Helm 4가 **server-side apply**로 넣었다. 예전 주인(`kubectl-client-side-apply`)도 남아 있다 (같은 값을 함께 가진다) |
 
 where로 노드마다 1개씩인지 (롤링 뒤에도 3.10 규칙):
@@ -434,15 +533,16 @@ ssh cp 'helm upgrade iot k8s/charts/iot-app -n iot --set-string config.IOT_CHART
 ```txt
 Release "iot" has been upgraded. Happy Helming!
 STATUS: deployed
-REVISION: 2
+REVISION: 3
 step3.13
 NAME            READY   CHECKSUM
 dashboard-api   2       2268940c45a5f8eda6c60501f316a5e4a8284f226415deb6a0911ac3e8842bf8
 sensor-worker   2       2268940c45a5f8eda6c60501f316a5e4a8284f226415deb6a0911ac3e8842bf8
 web             3       1fe6d83dad688338b3a6c2d962a9df69f9e1e16b309290f2d918ce97b157e9c8
 REVISION   UPDATED   STATUS       CHART           APP VERSION   DESCRIPTION
-1          ...       superseded   iot-app-0.1.0   step2.4       Install complete
-2          ...       deployed     iot-app-0.1.0   step2.4       Upgrade complete
+1          ...       failed       iot-app-0.1.0   step2.4       Release "iot" failed: conflict ...
+2          ...       superseded   iot-app-0.1.0   step2.4       Upgrade complete
+3          ...       deployed     iot-app-0.1.0   step2.4       Upgrade complete
 ```
 
 | 보이는 것 | 뜻 |
@@ -450,7 +550,7 @@ REVISION   UPDATED   STATUS       CHART           APP VERSION   DESCRIPTION
 | ConfigMap에 **`IOT_CHART_TEST=step3.13`** | 설정이 바뀌었다 (앱 코드는 이 값을 쓰지 않는다. 실습용) |
 | api · worker **checksum이 바뀜** (`d56a…` → `2268…`) | `iot-app-config`를 보는 두 앱이 **롤링 재시작**됐다 → 새 Pod에 새 환경 변수 |
 | web checksum **그대로**, READY **3** | web은 `web-nginx-template`만 본다 → 재시작 없이 1개만 늘었다 |
-| history **REVISION 2** · `Upgrade complete` | 언제 · 무엇으로 바꿨는지 클러스터에 남는다 |
+| history **REVISION 3** · `Upgrade complete` (6장이 두 번이라 하나 밀림) | 언제 · 무엇으로 바꿨는지 클러스터에 남는다 |
 
 - 원시 매니페스트였다면 ConfigMap을 고친 뒤 `rollout restart`를 **따로** 해야 Pod가 새 값을 받았다.
 - web 3개 = worker1 · worker2에 2 · 1 (maxSkew 1이라 허용).
@@ -462,7 +562,7 @@ REVISION   UPDATED   STATUS       CHART           APP VERSION   DESCRIPTION
 ## 8. `helm rollback`: 묶음으로 되돌리기
 
 ```bash
-ssh cp 'helm rollback iot 1 -n iot --wait --timeout 5m 2>&1 | tail -n 1
+ssh cp 'helm rollback iot 2 -n iot --wait --timeout 5m 2>&1 | tail -n 1
         echo "IOT_CHART_TEST=[$(kubectl get cm iot-app-config -n iot -o jsonpath="{.data.IOT_CHART_TEST}")]"
         kubectl get deploy -n iot -o custom-columns=NAME:.metadata.name,READY:.status.readyReplicas,CHECKSUM:.spec.template.metadata.annotations.checksum/config
         helm history iot -n iot'
@@ -481,9 +581,10 @@ dashboard-api   2       d56a0f44cd4b28987f4c686fe47e51fb4ab62bc75a598116d722376c
 sensor-worker   2       d56a0f44cd4b28987f4c686fe47e51fb4ab62bc75a598116d722376cdf9637d5
 web             2       1fe6d83dad688338b3a6c2d962a9df69f9e1e16b309290f2d918ce97b157e9c8
 REVISION   UPDATED   STATUS       CHART           APP VERSION   DESCRIPTION
-1          ...       superseded   iot-app-0.1.0   step2.4       Install complete
+1          ...       failed       iot-app-0.1.0   step2.4       Release "iot" failed: conflict ...
 2          ...       superseded   iot-app-0.1.0   step2.4       Upgrade complete
-3          ...       deployed     iot-app-0.1.0   step2.4       Rollback to 1
+3          ...       superseded   iot-app-0.1.0   step2.4       Upgrade complete
+4          ...       deployed     iot-app-0.1.0   step2.4       Rollback to 2
 probe-loop 끝날 때까지 기다림...
 == probe-loop 결과 (helm-up-back) ==
 ...
@@ -493,12 +594,12 @@ probe-loop 끝날 때까지 기다림...
 | 보이는 것 | 3.11 `rollout undo`와 비교 |
 | --- | --- |
 | **`IOT_CHART_TEST=[]`** (ConfigMap에서 사라짐) | `rollout undo`는 ConfigMap을 **되돌리지 못한다** (Deployment만) |
-| checksum **REVISION 1 값으로** · api · worker 다시 롤링 | 설정과 Pod가 함께 돌아왔다 |
+| checksum **REVISION 2 값으로** · api · worker 다시 롤링 | 설정과 Pod가 함께 돌아왔다 |
 | web **READY 2** | replicas도 되돌아왔다 |
-| history **REVISION 3 `Rollback to 1`** | 되돌림도 새 REVISION으로 기록된다 (지우지 않는다) |
+| history **REVISION 4 `Rollback to 2`** | 되돌림도 새 REVISION으로 기록된다 (지우지 않는다) |
 | upgrade + rollback 내내 **실패 0** | 롤링 두 번이 3.9 설정으로 무중단 |
 
-- 숫자 `1`은 되돌아갈 REVISION이다. 빼면 바로 앞(REVISION 2 → 1이 아니라 "직전")으로 간다.
+- 숫자 `2`는 되돌아갈 REVISION(넘겨받은 직후)이다. **`1`은 실패한 기록이라 쓰지 않는다.** 숫자를 빼면 바로 앞 REVISION으로 간다.
 - checksum 값이 4.1과 **같은 값**(`d56a…` · `1fe6…`)으로 돌아왔다 = 클러스터가 chart 기본값과 같다.
 
 ---
@@ -587,11 +688,11 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 3장 `다른 값` 1 이상 | chart 값 또는 원시 매니페스트가 바뀌었다 (누가 한쪽만 고침) | 그 줄을 보내 준다. **6장으로 가지 않는다** |
 | 3장 `Error: ... parse error` · `nindent` | 템플릿 문법 · 들여쓰기 | `git pull`로 레포 그대로인지. 손으로 고쳤다면 `helm template --debug`로 줄 위치 확인 |
 | 4.1 `diff` 줄에 Deployment 말고 다른 것도 있다 | 클러스터가 Git과 다르다 (예: 3.11 10장 뒤 undo 안 함, 손으로 `kubectl edit`) | 다른 줄을 보고 Git 쪽 값으로 맞춘다: `kubectl apply -f k8s/raw/<해당 파일>` 한 번 → 4.1 다시 |
-| 5.2 · 6장 `conflict with "kubectl-client-side-apply"` (또는 다른 manager) | 그 필드를 다른 주인이 **다른 값**으로 가지고 있다 (server-side apply) | 4.1 diff에 그 필드가 보이면 그 값이 다른 것. Git(chart) 값이 맞으면 `--force-conflicts`를 붙여 다시 (Helm이 그 필드의 주인이 된다) |
+| 6장 `conflict with "kubectl-client-side-apply"` (11/22 실제: HTTPRoute `.spec.parentRefs` · `.spec.rules`) | 그 필드를 다른 주인이 가지고 있고 값이 "다르다". atomic list(목록 전체가 값 하나)는 서버가 채운 기본값 때문에 같은 내용이어도 다르게 보인다. 5.2 dry-run은 이것을 못 잡는다 | 4.1 diff에 그 리소스가 없으면 결과는 같다 → release가 `failed`면 **`helm upgrade ... --take-ownership --force-conflicts --wait`** (6.2), 없으면 install에 `--force-conflicts`. diff에 보이면 값이 진짜 다른 것이니 먼저 확인 |
 | 5.1에서 거절이 안 되고 성공처럼 보인다 | 이미 release `iot`가 있다 (`helm list -n iot`) | 6장이 끝난 상태다. 7장부터 |
-| 6장 `Error: INSTALLATION FAILED: context deadline exceeded` | 5분 안에 롤링이 안 끝남 (이미지 · init · probe) | `ssh cp kubectl get pods -n iot` · `describe`. release는 `failed`로 남는다 (`helm list -n iot -a`). **uninstall 하지 않는다** (넘겨받은 리소스가 지워진다). 원인을 고친 뒤 `helm upgrade iot k8s/charts/iot-app -n iot --wait` |
+| 6장 `Error: INSTALLATION FAILED: context deadline exceeded` | 5분 안에 롤링이 안 끝남 (이미지 · init · probe) | `ssh cp kubectl get pods -n iot` · `describe`. release는 `failed`로 남는다 (`helm status iot -n iot`, Helm 4에는 `helm list -a`가 없다). **uninstall 하지 않는다** (넘겨받은 리소스가 지워진다). 원인을 고친 뒤 `helm upgrade iot k8s/charts/iot-app -n iot --wait` |
 | 7 · 8장 probe-loop 실패가 있다 | 롤링 중 끊김 | 3.9 · 3.10과 같은 방법 (실패 시각 · `where`). 값이 3.9 · 3.10 그대로인지 4.1로 확인 |
-| 8장 `Rollback` 뒤 web이 3개로 남음 | rollback 대상 번호를 잘못 줌 | `helm history iot -n iot`로 REVISION 확인 후 `helm rollback iot <번호> -n iot --wait` |
+| 8장 `Rollback` 뒤 web이 3개로 남음 · checksum이 그대로 | rollback 대상 번호를 잘못 줌 | `helm history iot -n iot`로 REVISION 확인 후 `helm rollback iot <번호> -n iot --wait` |
 | 9장 Job 이름이 `verify-` 로 끝남 · `generateName` 오류 | `kubectl apply`로 넣었다 | `kubectl create -f -` 를 쓴다 (generateName은 create만) |
 | 9장 `16개 중 1x개 통과` | simulator가 켜져 있었음 (3.6) | `pkill -f 'python -m sim'` 후 다시 |
 | `helm upgrade` 뒤 값이 기본값으로 돌아감 | `--set`은 그 실행에만 쓴다. 다음 upgrade에서 빼면 기본값 | 계속 쓸 값은 `values.yaml`에 적고 커밋한다 |
@@ -610,9 +711,9 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 클러스터와 같은지 | `kubectl diff` = Deployment 3개 `checksum/config`만 | 4.1 |
 | step4 값 | Secret 참조 **0**, Gateway 0, ECR 6 | 4.2 |
 | 소유권 보호 | 그냥 install → **`invalid ownership metadata`** | 5.1 |
-| **넘겨받기** | `--take-ownership` **REVISION 1 deployed**, 요청 **실패 0**, 18개 `Helm` · `iot` | 6장 |
-| **upgrade** | ConfigMap 값 · checksum 바뀜, web 3, REVISION 2 | 7장 |
-| **rollback** | ConfigMap · replicas · checksum이 REVISION 1로, upgrade + rollback 내내 **실패 0** | 8장 |
+| **넘겨받기** | `--take-ownership` **deployed** (실제: 충돌 → `--force-conflicts`로 REVISION 2), 요청 **실패 0**, 18개 `Helm` · `iot` | 6장 |
+| **upgrade** | ConfigMap 값 · checksum 바뀜, web 3, REVISION 3 | 7장 |
+| **rollback** | ConfigMap · replicas · checksum이 REVISION 2로 (REVISION 4), upgrade + rollback 내내 **실패 0** | 8장 |
 | 회귀 | verify **16/16**, SA `verify`, release 안 Job 0 | 9장 |
 | 정리 | `stop-step.sh` 끝에 **`시간당 요금 없음`** | 11장 |
 
@@ -634,12 +735,12 @@ SQS 메시지       본 큐 0 · DLQ 0
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 3장 lint · 렌더링 개수 · chart-vs-raw | |
-| 4.1 kubectl diff (다른 줄) | |
-| 4.2 step4 값 (Secret 참조 · Gateway · ECR) | |
-| 5.1 그냥 install 오류 · 5.2 dry-run | |
-| 6장 `helm-take` 요청 · 실패 · 시간, 18개 Helm 표시 | |
+| 실행 날짜 | 2026-11-22 |
+| 3장 lint · 렌더링 개수 · chart-vs-raw | 0 failed ×2, 18개, 원시 22 · chart 19 · **다른 값 0** |
+| 4.1 kubectl diff (다른 줄) | Deployment 3개 `checksum/config`만 (`d56a…` ×2 · `1fe6…`), 종료 코드 1 |
+| 4.2 step4 값 (Secret 참조 · Gateway · ECR) | 0 · 0 · 6 |
+| 5.1 그냥 install 오류 · 5.2 dry-run | PDB `dashboard-api` `invalid ownership metadata` · `pending-install`, Error 없음 (단, SSA 충돌은 못 잡음) |
+| 6장 `helm-take` 요청 · 실패 · 시간, 18개 Helm 표시 | 첫 실행 HTTPRoute `.spec.parentRefs` · `.spec.rules` conflict → `failed` REVISION 1 (758 · 실패 0). `upgrade --take-ownership --force-conflicts` → **deployed REVISION 2**, 1.3초 (738 · **실패 0**). 18개 표시: (6.3 후 채움) |
 | 7장 upgrade (ConfigMap · checksum · web 3 · REVISION) | |
 | 8장 rollback (값 · REVISION 3) · `helm-up-back` 요청 · 실패 | |
 | 9장 verify 결과 · SA · release 안 Job | |
