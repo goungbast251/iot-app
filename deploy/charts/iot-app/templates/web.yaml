@@ -1,0 +1,90 @@
+# step3.6 web: nginx(UID 101)가 화면 파일을 주고 /api/ 는 dashboard-api로 넘긴다
+{{- $a := .Values.apps.web }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iot.labels" $a.name | nindent 4 }}
+spec:
+  replicas: {{ $a.replicas }}
+  {{- include "iot.rollout" . | nindent 2 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $a.name }}
+  template:
+    metadata:
+      labels:
+        {{- include "iot.labels" $a.name | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/web-nginx-template.yaml") . | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.rollout.terminationGracePeriodSeconds }}
+      {{- include "iot.spread" (dict "root" . "name" $a.name) | nindent 6 }}
+      {{- include "iot.podSecurity" $a.name | nindent 6 }}
+      initContainers:
+        - name: render-nginx-conf
+          image: {{ include "iot.image" (dict "root" . "image" $a.image) }}
+          resources:
+            {{- toYaml $a.initResources | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              ns=$(awk '/^nameserver/ {print $2; exit}' /etc/resolv.conf)
+              [ -n "$ns" ] || { echo "nameserver를 찾지 못했다" >&2; exit 1; }
+              sed "s/NAMESERVER/$ns/" /template/default.conf.template > /conf/default.conf
+              echo "resolver $ns"; grep -E 'resolver|set \$api' /conf/default.conf
+          {{- include "iot.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - name: template
+              mountPath: /template
+              readOnly: true
+            - name: conf
+              mountPath: /conf
+      containers:
+        - name: {{ $a.name }}
+          image: {{ include "iot.image" (dict "root" . "image" $a.image) }}
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $a.port }}
+          readinessProbe:
+            {{- toYaml $a.readinessProbe | nindent 12 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ $a.preStopSeconds }}
+          livenessProbe:
+            {{- toYaml $a.livenessProbe | nindent 12 }}
+          {{- include "iot.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: template
+          configMap:
+            name: web-nginx-template
+        - name: conf
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iot.labels" $a.name | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $a.name }}
+  ports:
+    - name: http
+      port: {{ $a.port }}
+      targetPort: http

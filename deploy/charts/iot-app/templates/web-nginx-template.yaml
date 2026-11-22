@@ -1,0 +1,25 @@
+# step3.6 web nginx 설정 틀. init container가 NAMESERVER 자리에 Pod의 DNS 주소를 넣는다
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-nginx-template
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iot.labels" .Values.apps.web.name | nindent 4 }}
+data:
+  default.conf.template: |
+    server {
+        listen {{ .Values.apps.web.port }};
+        root /usr/share/nginx/html;
+
+        resolver NAMESERVER valid=10s;
+        set $api http://{{ .Values.apps.dashboardApi.name }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.apps.dashboardApi.port }};
+
+        location /api/ {
+            proxy_pass $api;
+        }
+
+        location / {
+            try_files $uri /index.html;
+        }
+    }

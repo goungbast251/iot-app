@@ -1,0 +1,18 @@
+# step3.10 노드 점검(drain) 때 앱마다 최소 1개는 남긴다
+{{- if .Values.pdb.enabled }}
+{{- range $a := list .Values.apps.dashboardApi .Values.apps.web .Values.apps.sensorWorker }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  minAvailable: {{ $.Values.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $a.name }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,13 @@
+# step4 (EKS) 덮어쓰기 — 3.13에서는 렌더링 검증만 한다 (helm template iot . -f values-eks.yaml)
+#   EC2(values.yaml)와 다른 것만 적는다
+
+image:
+  registry: 123456789012.dkr.ecr.ap-northeast-2.amazonaws.com   # 자리 표시. step4에서 실제 계정으로
+
+# Pod Identity가 SA(sensor-worker · dashboard-api)에 IAM 역할을 준다 → Secret 키를 붙이지 않는다
+aws:
+  useSecret: false
+
+# 입구는 step4에서 정한다 (ALB 등). 이 chart의 Envoy Gateway 경로는 끈다
+gateway:
+  enabled: false

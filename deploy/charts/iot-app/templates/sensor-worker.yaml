@@ -1,0 +1,67 @@
+# step3.6 sensor-worker: SQS iot-ingest-queue → 판정 → DynamoDB · SNS
+{{- $a := .Values.apps.sensorWorker }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iot.labels" $a.name | nindent 4 }}
+spec:
+  replicas: {{ $a.replicas }}
+  {{- include "iot.rollout" . | nindent 2 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $a.name }}
+  template:
+    metadata:
+      labels:
+        {{- include "iot.labels" $a.name | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.rollout.terminationGracePeriodSeconds }}
+      {{- include "iot.spread" (dict "root" . "name" $a.name) | nindent 6 }}
+      {{- include "iot.podSecurity" $a.name | nindent 6 }}
+      initContainers:
+        {{- include "iot.checkDynamodb" (dict "root" . "app" $a) | nindent 8 }}
+      containers:
+        - name: {{ $a.name }}
+          image: {{ include "iot.image" (dict "root" . "image" $a.image) }}
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $a.port }}
+          envFrom:
+            - configMapRef:
+                name: iot-app-config
+            - configMapRef:
+                name: {{ .Values.aws.configMapName }}
+            {{- with include "iot.awsSecretRef" (dict "root" $ "secret" $a.secretName) }}{{ . | nindent 12 }}{{ end }}
+          readinessProbe:
+            {{- toYaml $a.readinessProbe | nindent 12 }}
+          livenessProbe:
+            {{- toYaml $a.livenessProbe | nindent 12 }}
+          {{- include "iot.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iot.labels" $a.name | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $a.name }}
+  ports:
+    - name: http
+      port: {{ $a.port }}
+      targetPort: http

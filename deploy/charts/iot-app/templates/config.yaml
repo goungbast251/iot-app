@@ -1,0 +1,10 @@
+# step3.6 앱 공통 설정 (계정과 상관없는 값만)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iot-app-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: iot
+data:
+  {{- toYaml .Values.config | nindent 2 }}

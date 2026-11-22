@@ -1,0 +1,94 @@
+# step3.8 입구 (EnvoyProxy · Gateway · HTTPRoute). GatewayClass eg는 클러스터 전체 것이라 chart 밖 (deploy/raw/gateway/gateway.yaml)
+{{- if .Values.gateway.enabled }}
+{{- $g := .Values.gateway }}
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyProxy
+metadata:
+  name: iot-proxy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  provider:
+    type: Kubernetes
+    kubernetes:
+      envoyDeployment:
+        name: {{ $g.envoy.name }}
+        replicas: {{ $g.envoy.replicas }}
+        pod:
+          topologySpreadConstraints:
+            - topologyKey: kubernetes.io/hostname
+              maxSkew: 1
+              whenUnsatisfiable: DoNotSchedule
+              nodeTaintsPolicy: Honor
+              matchLabelKeys: [pod-template-hash]
+              labelSelector:
+                matchLabels:
+                  gateway.envoyproxy.io/owning-gateway-name: {{ $g.name }}
+        container:
+          resources:
+            {{- toYaml $g.envoy.resources | nindent 12 }}
+      envoyPDB:
+        minAvailable: {{ $g.envoy.pdbMinAvailable }}
+      envoyService:
+        name: {{ $g.envoy.name }}
+        type: NodePort
+        externalTrafficPolicy: {{ $g.envoy.externalTrafficPolicy }}
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              ports:
+                - port: 80
+                  nodePort: {{ $g.envoy.nodePort }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $g.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  gatewayClassName: {{ $g.className }}
+  infrastructure:
+    parametersRef:
+      group: gateway.envoyproxy.io
+      kind: EnvoyProxy
+      name: iot-proxy
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+# /api → dashboard-api, 나머지(/) → web
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: iot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  parentRefs:
+    - name: {{ $g.name }}
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: {{ .Values.apps.dashboardApi.name }}
+          port: {{ .Values.apps.dashboardApi.port }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ .Values.apps.web.name }}
+          port: {{ .Values.apps.web.port }}
+{{- end }}

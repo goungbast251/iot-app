@@ -1,0 +1,72 @@
+# step3.6 dashboard-api: DynamoDB 읽기 전용 REST API (/api/*), /healthz
+{{- $a := .Values.apps.dashboardApi }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iot.labels" $a.name | nindent 4 }}
+spec:
+  replicas: {{ $a.replicas }}
+  {{- include "iot.rollout" . | nindent 2 }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $a.name }}
+  template:
+    metadata:
+      labels:
+        {{- include "iot.labels" $a.name | nindent 8 }}
+      annotations:
+        # 설정이 바뀌면 이 값이 바뀌어 Pod가 롤링으로 다시 뜬다 (Kustomize configMapGenerator 대신)
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.rollout.terminationGracePeriodSeconds }}
+      {{- include "iot.spread" (dict "root" . "name" $a.name) | nindent 6 }}
+      {{- include "iot.podSecurity" $a.name | nindent 6 }}
+      initContainers:
+        {{- include "iot.checkDynamodb" (dict "root" . "app" $a) | nindent 8 }}
+      containers:
+        - name: {{ $a.name }}
+          image: {{ include "iot.image" (dict "root" . "image" $a.image) }}
+          resources:
+            {{- toYaml $a.resources | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ $a.port }}
+          envFrom:
+            - configMapRef:
+                name: iot-app-config
+            {{- with include "iot.awsSecretRef" (dict "root" $ "secret" $a.secretName) }}{{ . | nindent 12 }}{{ end }}
+          startupProbe:
+            {{- toYaml $a.startupProbe | nindent 12 }}
+          readinessProbe:
+            {{- toYaml $a.readinessProbe | nindent 12 }}
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: {{ $a.preStopSeconds }}
+          livenessProbe:
+            {{- toYaml $a.livenessProbe | nindent 12 }}
+          {{- include "iot.containerSecurity" . | nindent 10 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $a.name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "iot.labels" $a.name | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $a.name }}
+  ports:
+    - name: http
+      port: {{ $a.port }}
+      targetPort: http

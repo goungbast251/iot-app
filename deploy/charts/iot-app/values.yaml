@@ -1,0 +1,134 @@
+# step3.13 기본값 = step3 (EC2 · kubeadm · Docker Hub · Secret 키)
+#   step4(EKS)는 values-eks.yaml로 덮어쓴다: helm template iot . -f values-eks.yaml
+#   값의 근거는 3.6 ~ 3.11 안내서 (원시 매니페스트 deploy/raw/ 와 렌더링 결과가 같다)
+
+image:
+  registry: goungbast251        # Docker Hub 사용자. step4: <계정>.dkr.ecr.ap-northeast-2.amazonaws.com
+  tag: step2.4                  # 앱 3개 공통 태그 (latest 금지)
+
+# 앱 공통 설정 → ConfigMap iot-app-config (3.6). 계정 · 엔드포인트 값은 chart 밖 ConfigMap iot-aws
+config:
+  AWS_REGION: ap-northeast-2
+  AWS_DEFAULT_REGION: ap-northeast-2
+  TABLE_PREFIX: iot_
+  INGEST_QUEUE_NAME: iot-ingest-queue
+  WORKER_HTTP_PORT: "8081"      # sensor-worker 코드 기본값은 8080 (빠뜨리면 probe 실패)
+  PYTHONUNBUFFERED: "1"
+
+# AWS 자격 증명 (3.5 · 3.6). step3: IAM 사용자 키 Secret을 envFrom으로. step4: Pod Identity라 false
+aws:
+  useSecret: true
+  configMapName: iot-aws        # ALERT_TOPIC_ARN · SIM_MQTT_HOST (chart 밖, create-secrets.sh)
+
+# 3.9 무중단 롤링 (앱 3개 공통)
+rollout:
+  maxUnavailable: 0
+  maxSurge: 1
+  minReadySeconds: 5
+  progressDeadlineSeconds: 120
+  revisionHistoryLimit: 5
+  terminationGracePeriodSeconds: 30
+
+# 3.10 노드마다 1개씩 (topologySpread)
+spread:
+  enabled: true
+
+# 3.10 PDB (앱 3개)
+pdb:
+  enabled: true
+  minAvailable: 1
+
+# 앱별 값. 이름(name)은 Deployment · Service · SA · 라벨에 그대로 쓴다
+apps:
+  dashboardApi:
+    name: dashboard-api
+    image: iot-dashboard-api
+    replicas: 2
+    port: 8000
+    secretName: aws-dashboard-api
+    preStopSeconds: 2
+    resources:                  # 3.10 실측 28m · 65Mi × 1.5
+      requests: {cpu: 50m, memory: 112Mi}
+      limits: {memory: 112Mi}
+    startupProbe:               # 3.9 실측: 시작 약 3초
+      httpGet: {path: /healthz, port: http}
+      periodSeconds: 1
+      failureThreshold: 30
+      timeoutSeconds: 1
+    readinessProbe:
+      httpGet: {path: /healthz, port: http}
+      periodSeconds: 1
+      failureThreshold: 3
+      timeoutSeconds: 1
+    livenessProbe:
+      httpGet: {path: /healthz, port: http}
+      periodSeconds: 10
+      failureThreshold: 3
+
+  sensorWorker:
+    name: sensor-worker
+    image: iot-sensor-worker
+    replicas: 2
+    port: 8081
+    secretName: aws-sensor-worker
+    resources:                  # 3.10 실측 9m · 48Mi × 1.5
+      requests: {cpu: 20m, memory: 80Mi}
+      limits: {memory: 80Mi}
+    readinessProbe:             # /healthz = 최근 90초 안에 SQS를 받아 봤는가
+      httpGet: {path: /healthz, port: http}
+      periodSeconds: 10
+    livenessProbe:
+      httpGet: {path: /healthz, port: http}
+      initialDelaySeconds: 30
+      periodSeconds: 20
+      failureThreshold: 3
+
+  web:
+    name: web
+    image: iot-web
+    replicas: 2
+    port: 8080
+    preStopSeconds: 2
+    resources:                  # 3.10 실측 1m · 3Mi → 최소값
+      requests: {cpu: 10m, memory: 32Mi}
+      limits: {memory: 32Mi}
+    initResources:              # render-nginx-conf (sh · awk · sed 한 번)
+      requests: {cpu: 10m, memory: 16Mi}
+      limits: {memory: 16Mi}
+    readinessProbe:             # 3.9 실측: nginx 0.2초 안에 뜸 → startupProbe 없음
+      httpGet: {path: /, port: http}
+      periodSeconds: 1
+      failureThreshold: 3
+      timeoutSeconds: 1
+    livenessProbe:
+      httpGet: {path: /, port: http}
+      initialDelaySeconds: 5
+      periodSeconds: 20
+      failureThreshold: 3
+
+# 3.8 Gateway 경로 (EnvoyProxy · Gateway · HTTPRoute). GatewayClass eg는 클러스터 전체 것이라 chart 밖
+gateway:
+  enabled: true
+  className: eg
+  name: iot-gw
+  envoy:
+    name: envoy-iot-gw
+    replicas: 2
+    nodePort: 30080
+    externalTrafficPolicy: Cluster
+    resources:                  # 3.10 실측 7m · 19Mi → 20m · 128Mi
+      requests: {cpu: 20m, memory: 128Mi}
+      limits: {memory: 128Mi}
+    pdbMinAvailable: 1
+
+# verify Job (TC-01 ~ 16). release에는 넣지 않는다 (generateName · 실행할 때마다 새 Job)
+#   실행: helm template iot . -n iot --set verify.job=true --show-only templates/verify-job.yaml | kubectl create -f -
+verify:
+  job: false
+  name: verify                  # SA 이름 (SA는 release에 들어간다)
+  image: iot-simulator
+  tag: step3
+  certSecret: iot-device-cert   # chart 밖
+  pvcName: verify-results       # chart 밖 (3.7)
+  activeDeadlineSeconds: 900
+  ttlSecondsAfterFinished: 86400

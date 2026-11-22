@@ -833,4 +833,4 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 10장 `FailedCreate` · 옛 Pod 유지 · 화면 | `serviceaccount "web-typo" not found`, 옛 Pod 2개 Running, `/ → 200`, undo 후 SA `web` |
 | 11장 요금 멈추기 | (화면 없음, 실행 후 채움) |
 
-다음 단계: **3.12 Helm vs Kustomize 비교** → **3.13 Helm chart 적용** (SA도 chart 안에 넣어 Deployment와 함께 배포).
+다음 단계: **3.12 Helm vs Kustomize 비교** → **3.13 Helm chart 적용** ([안내서](step3.13-runbook.md)) (SA도 chart 안에 넣어 Deployment와 함께 배포).
