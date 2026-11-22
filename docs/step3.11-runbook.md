@@ -47,7 +47,7 @@
 | --- | --- | --- |
 | 클러스터 켜기 | `cd ~/iot-cloud/iot-app && bash infra/step3/ec2/start-cluster.sh` | 노드 표가 나오고 보안 그룹이 지금 내 IP로 바뀜 |
 | 노드 | `ssh cp kubectl get nodes` | 3대 **`Ready`**, `SchedulingDisabled` 없음 |
-| 앱 | `ssh cp kubectl get pods -n iot -o wide` | 앱 3개 × 2 **`Running`** `1/1`, 노드마다 1개씩 (3.10 설정). 몰려 있으면 3.10의 `rebalance` |
+| 앱 | `ssh cp kubectl get pods -n iot -o wide` | 앱 3개 × 2 **`Running`** `1/1`, 노드마다 1개씩 (3.10 설정). 몰려 있으면 아래에서 만드는 `rebalance` |
 | Gateway | `ssh cp kubectl get gateway -n iot` | `iot-gw` **`PROGRAMMED True`** |
 | 최신 코드 | `git pull && ls deploy/raw infra/step3/check` | `00-namespace.yaml  01-serviceaccounts.yaml  10-app-config.yaml ...` · `... probe-loop.sh  sa-check.sh  top-sample.sh` |
 | simulator 꺼짐 | `pgrep -f 'python -m sim' >/dev/null && echo 켜짐 \|\| echo 꺼짐` | **`꺼짐`** |
@@ -61,6 +61,30 @@ curl -s -o /dev/null -m 3 -w "$GW → %{http_code}\n" "$GW/api/sensors"
 ```
 
 **이렇게 보이면 성공**: `http://<worker1 공인 IP>:30080 → 200`.
+
+3.10에서 만든 함수 `where` · `rebalance`는 **셸 함수라 새 터미널에는 없다** (`rebalance: command not found`). 같은 터미널에 다시 만든다 (3.10 3.1과 같은 내용):
+
+```bash
+# 앱 · Envoy Pod가 어느 노드에 있는지
+where() {
+  ssh cp 'kubectl get pods -n iot --field-selector=status.phase=Running -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,READY:.status.containerStatuses[0].ready --no-headers
+          kubectl get pods -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=iot-gw -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,READY:.status.containerStatuses[0].ready --no-headers' | sort -k2,2 -k1,1
+}
+
+# 몰린 Pod를 노드마다 1개로 되돌리기 (uncordon만으로는 돌아오지 않는다)
+rebalance() {
+  ssh cp 'kubectl rollout restart -n iot deploy/dashboard-api deploy/web deploy/sensor-worker >/dev/null
+          for d in dashboard-api web sensor-worker; do kubectl rollout status -n iot deploy/$d --timeout=3m; done
+          sel=gateway.envoyproxy.io/owning-gateway-name=iot-gw
+          dup=$(kubectl get pods -n envoy-gateway-system -l $sel -o jsonpath="{range .items[*]}{.spec.nodeName}{\"\n\"}{end}" | sort | uniq -d)
+          if [ -n "$dup" ]; then kubectl get pods -n envoy-gateway-system -l $sel --field-selector spec.nodeName=$dup -o name | head -n 1 | xargs kubectl delete -n envoy-gateway-system; fi
+          kubectl rollout status -n envoy-gateway-system deploy/envoy-iot-gw --timeout=3m'
+  where
+}
+where
+```
+
+**이렇게 보이면 성공**: 앱 3개 · Envoy가 **worker1 · worker2에 하나씩**, 모두 `true`. 한 노드에 몰려 있으면 `rebalance` 한 번.
 
 > **아직 `deploy/raw`를 cp로 복사하지 않는다.** 3장 기준선은 **클러스터에 지금 들어 있는 3.10 매니페스트**로 잰다. 새 매니페스트는 5장에서 복사 · 적용한다.
 
@@ -720,6 +744,7 @@ SQS 메시지       본 큐 0 · DLQ 0
 
 | 증상 | 원인 | 해결 |
 | --- | --- | --- |
+| `rebalance: command not found` · `where: command not found` | 셸 함수라 새 터미널에는 없다 | 0장의 함수 상자를 같은 터미널에 다시 붙여 넣는다 |
 | `sa-check` `(Running Pod 없음 → 건너뜀)` (앱 3개) | 앱이 안 떠 있거나 라벨이 다름 | `ssh cp kubectl get pods -n iot --show-labels` |
 | `sa-check` `(kubectl exec 실패)` | 컨테이너 이름이 다르거나 Pod가 그 사이 바뀜 | 다시 실행. `kubectl get pod <이름> -o jsonpath='{.spec.containers[*].name}'` |
 | 3장 `토큰으로 나는 누구: 실패 URLError` · `ConnectionRefusedError` | Pod → apiserver(10.96.0.1:443) 경로 문제 | `ssh cp kubectl get svc kubernetes`, calico-node Running 확인 (3.4) |
