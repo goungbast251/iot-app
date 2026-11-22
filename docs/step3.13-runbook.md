@@ -293,7 +293,7 @@ ssh cp 'helm install iot k8s/charts/iot-app -n iot --dry-run=server 2>&1 | tail 
 **이렇게 보이면 성공** (거절된다):
 
 ```txt
-Error: INSTALLATION FAILED: Unable to continue with install: PodDisruptionBudget "dashboard-api" in namespace "iot" exists and cannot be imported into the current release: invalid ownership metadata; label validation error: missing key "app.kubernetes.io/managed-by": must be set to "Helm"; annotation validation error: missing key "meta.helm.sh/release-name": must be set to "iot"; annotation validation error: missing key "meta.helm.sh/release-namespace": must be set to "iot"
+Error: INSTALLATION FAILED: unable to continue with install: PodDisruptionBudget "dashboard-api" in namespace "iot" exists and cannot be imported into the current release: invalid ownership metadata; label validation error: missing key "app.kubernetes.io/managed-by": must be set to "Helm"; annotation validation error: missing key "meta.helm.sh/release-name": must be set to "iot"; annotation validation error: missing key "meta.helm.sh/release-namespace": must be set to "iot"
 ```
 
 | 보이는 것 | 뜻 |
