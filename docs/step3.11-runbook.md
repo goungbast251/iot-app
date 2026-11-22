@@ -18,7 +18,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 12. 문제 해결에서 같은 증상을 찾는다.
 - **새 AWS 리소스는 없다.** IAM도 바꾸지 않는다. simulator는 **켜지 않는다** (9장 verify 전에 꺼져 있는지만 본다). 끝나면 **11장 `stop-step.sh`** 로 요금을 멈춘다.
 
-> **이 안내서의 출력은 실행 전 예상이다** (11/22 작성). 실행한 뒤 실제 결과로 바꾸고 13장 표를 채운다.<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
+> **3 ~ 10장 출력은 모두 11/22 실제 결과다.** 6장 web의 `토큰 폴더:` 빈칸은 `sa-check.sh` 표시 버그였다 (고침, 이제 `없음`). 9장 결과 확인 명령을 고쳤다 (`16개 중 16개 통과` 줄이 잘려 보였다).<br />Pod 이름 뒤 글자 · 시각 · 요청 수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />화면 그림을 노션에 올릴 때 **계정 ID는 가린다**. 노드 공인 IP는 보여도 된다.
 
 ---
 
@@ -188,15 +188,14 @@ ssh cp 'kubectl get pods -n iot -o custom-columns=POD:.metadata.name,SA:.spec.se
 
 ```txt
 POD                              SA        AUTOMOUNT   VOLUMES
-dashboard-api-5689ff8c-lgmfh     default   <none>      tmp,kube-api-access-7xk2p
-dashboard-api-5689ff8c-q6ssg     default   <none>      tmp,kube-api-access-m4d9w
-sensor-worker-6c548d6b5f-6vd94   default   <none>      tmp,kube-api-access-2bq8n
-sensor-worker-6c548d6b5f-jzjhv   default   <none>      tmp,kube-api-access-c7r5t
-verify-xxxxx-yyyyy               default   <none>      certs,tmp,results,kube-api-access-...
-web-6c5db66ccc-mpzw8             default   <none>      template,conf,tmp,kube-api-access-h9l2v
-web-6c5db66ccc-xlpg4             default   <none>      template,conf,tmp,kube-api-access-p8z6q
-NAME      SECRETS   AGE
-default   0         3d
+dashboard-api-6fd45855f6-ldwjg   default   <none>      tmp,kube-api-access-sqxkm
+dashboard-api-6fd45855f6-w7z99   default   <none>      tmp,kube-api-access-wskdf
+sensor-worker-5bb88dff56-2jcrk   default   <none>      tmp,kube-api-access-b7l9s
+sensor-worker-5bb88dff56-wz5jf   default   <none>      tmp,kube-api-access-rgbzs
+web-7bd5846c8d-f7wll             default   <none>      template,conf,tmp,kube-api-access-qxtp2
+web-7bd5846c8d-npbl2             default   <none>      template,conf,tmp,kube-api-access-2tnqv
+NAME      AGE
+default   2d20h
 ```
 
 | 보이는 것 | 뜻 |
@@ -204,8 +203,8 @@ default   0         3d
 | **SA `default`** | Deployment · Job에 `serviceAccountName`이 없어서 Kubernetes가 넣은 값 |
 | AUTOMOUNT `<none>` | Pod에 설정이 없다 → SA 설정을 따르고, SA에도 없으니 **켜짐** |
 | 볼륨 **`kube-api-access-xxxxx`** | 매니페스트에 없던 볼륨. Kubernetes가 토큰 · CA · 네임스페이스를 이 projected 볼륨으로 넣었다 |
-| SA는 `default` 하나, `SECRETS 0` | 토큰은 Secret으로 저장하지 않고 Pod마다 그때그때 발급한다 (1.24부터) |
-| 끝난 verify Pod (`Completed`) | 3.7 · 3.10에서 돌린 것이 남아 있으면 보인다. 지워졌으면 안 보여도 된다 |
+| SA는 `default` 하나, `SECRETS` 열 없음 | 토큰은 Secret으로 저장하지 않고 Pod마다 그때그때 발급한다 (1.24부터). 그래서 지금 kubectl은 `SECRETS` 열을 보여 주지 않는다 |
+| verify Pod 없음 | 3.10까지 돌린 verify Job은 하루 뒤 자동 삭제됐다 (`ttlSecondsAfterFinished`). 남아 있으면 `Completed`로 보인다 |
 
 ### 3.2 Pod 안에서 보기
 
@@ -216,12 +215,12 @@ bash infra/step3/check/sa-check.sh before
 **이렇게 보이면 성공**:
 
 ```txt
-sa-check (before)  2026-11-2x xx:xx:xx
+sa-check (before)  2026-11-22 20:23:16
 == dashboard-api
-  Pod: dashboard-api-5689ff8c-lgmfh (worker2)
+  Pod: dashboard-api-6fd45855f6-ldwjg (worker1)
   SA: default
   토큰 자동 마운트 설정: Pod (없음) · SA (없음)
-  토큰 볼륨: kube-api-access-7xk2p
+  토큰 볼륨: kube-api-access-sqxkm
   토큰 폴더: ca.crt namespace token
   토큰으로 나는 누구: system:serviceaccount:iot:default
   토큰으로 Secret 목록: 403 거부
@@ -230,9 +229,10 @@ sa-check (before)  2026-11-2x xx:xx:xx
   앱 키 (Secret): 있음
   SDK 자격 증명 (키 뺌): 없음
 == sensor-worker
-  Pod: sensor-worker-6c548d6b5f-jzjhv (worker2)
+  Pod: sensor-worker-5bb88dff56-2jcrk (worker2)
   SA: default
-  ...
+  토큰 자동 마운트 설정: Pod (없음) · SA (없음)
+  토큰 볼륨: kube-api-access-b7l9s
   토큰 폴더: ca.crt namespace token
   토큰으로 나는 누구: system:serviceaccount:iot:default
   토큰으로 Secret 목록: 403 거부
@@ -241,10 +241,10 @@ sa-check (before)  2026-11-2x xx:xx:xx
   앱 키 (Secret): 있음
   SDK 자격 증명 (키 뺌): 없음
 == web
-  Pod: web-6c5db66ccc-mpzw8 (worker2)
+  Pod: web-7bd5846c8d-f7wll (worker2)
   SA: default
   토큰 자동 마운트 설정: Pod (없음) · SA (없음)
-  토큰 볼륨: kube-api-access-h9l2v
+  토큰 볼륨: kube-api-access-qxtp2
   토큰 폴더: ca.crt namespace token
   IMDS · SDK: (Python 없음 · AWS를 안 부름 → 건너뜀)
 == verify
@@ -290,9 +290,9 @@ v1 GET:   401
 -------------------------------------------------------------
 |                     DescribeInstances                     |
 +----------------------------------+-----------+----+-------+
-|  iot-step3-instance-cp           |  required |  1 |  None |
-|  iot-step3-instance-worker1      |  required |  1 |  None |
-|  iot-step3-instance-worker2      |  required |  1 |  None |
+|  iot-step3-instance-worker1 |  required |  1 |  None  |
+|  iot-step3-instance-cp      |  required |  1 |  None  |
+|  iot-step3-instance-worker2 |  required |  1 |  None  |
 +----------------------------------+-----------+----+-------+
 ```
 
@@ -320,18 +320,30 @@ ssh cp 'ls k8s/raw; grep -rn -A1 "serviceAccountName" k8s/raw/apps k8s/raw/jobs'
 **이렇게 보이면 성공**:
 
 ```txt
-00-namespace.yaml  01-serviceaccounts.yaml  10-app-config.yaml  apps  gateway  jobs  pdb
-k8s/raw/apps/dashboard-api.yaml:45:      serviceAccountName: dashboard-api
-k8s/raw/apps/dashboard-api.yaml-46-      automountServiceAccountToken: false
-k8s/raw/apps/sensor-worker.yaml:45:      serviceAccountName: sensor-worker
-k8s/raw/apps/sensor-worker.yaml-46-      automountServiceAccountToken: false
+pdb.yaml                     100% 1183    14.6KB/s   00:00
+...
+sensor-worker.yaml           100% 6659    33.4KB/s   00:00
+00-namespace.yaml
+01-serviceaccounts.yaml
+10-app-config.yaml
+apps
+gateway
+jobs
+pdb
 k8s/raw/apps/web.yaml:74:      serviceAccountName: web
 k8s/raw/apps/web.yaml-75-      automountServiceAccountToken: false
+--
+k8s/raw/apps/dashboard-api.yaml:45:      serviceAccountName: dashboard-api
+k8s/raw/apps/dashboard-api.yaml-46-      automountServiceAccountToken: false
+--
+k8s/raw/apps/sensor-worker.yaml:45:      serviceAccountName: sensor-worker
+k8s/raw/apps/sensor-worker.yaml-46-      automountServiceAccountToken: false
+--
 k8s/raw/jobs/verify.yaml:29:      serviceAccountName: verify
 k8s/raw/jobs/verify.yaml-30-      automountServiceAccountToken: false
 ```
 
-(줄 번호는 달라도 된다.)
+(파일 순서는 달라도 된다. `01-serviceaccounts.yaml`이 있고 4곳 모두 두 줄씩 보이면 된다.)
 
 ### 5.2 SA 먼저
 
@@ -378,35 +390,36 @@ sed -n '/== probe-loop 결과/,$p' /tmp/probe-sa-apply.log
 **이렇게 보이면 성공**:
 
 ```txt
-configmap/web-nginx-template unchanged
 deployment.apps/dashboard-api configured
 service/dashboard-api unchanged
 deployment.apps/sensor-worker configured
 service/sensor-worker unchanged
+configmap/web-nginx-template unchanged
 deployment.apps/web configured
 service/web unchanged
 Waiting for deployment "sensor-worker" rollout to finish: 1 out of 2 new replicas have been updated...
 ...
+Waiting for deployment "sensor-worker" rollout to finish: 1 old replicas are pending termination...
 deployment "sensor-worker" successfully rolled out
 deployment "dashboard-api" successfully rolled out
 deployment "web" successfully rolled out
 
-real	0m4x.xxxs
+real	0m39.393s
 probe-loop 끝날 때까지 기다림...
 [1]+  Done                    bash infra/step3/check/probe-loop.sh -d 120 -l sa-apply -u "$GW" > /tmp/probe-sa-apply.log 2>&1
 == probe-loop 결과 (sa-apply) ==
-주소      http://<worker1 공인 IP>:30080
-시간      xx:xx:xx ~ xx:xx:xx
-/api/sensors  요청 3xx · 실패 0
-/             요청 3xx · 실패 0
-합계          요청 7xx · 실패 0
+주소      http://43.203.230.20:30080
+시간      20:40:51 ~ 20:42:51
+/api/sensors  요청 263 · 실패 0
+/             요청 263 · 실패 0
+합계          요청 526 · 실패 0
 ```
 
 | 보이는 것 | 뜻 |
 | --- | --- |
 | `deployment.apps/... configured` 3개, 나머지 `unchanged` | 바뀐 것은 Pod 템플릿의 4줄뿐 |
-| `rollout status` 3개 `successfully rolled out` | 새 Pod가 새 SA로 떴다. 3.10의 `rolling-r2`(api + web 19.9초)에 worker가 더해져 40초 안팎 |
-| **`실패 0`** | SA를 바꾸는 배포도 평소 배포와 같은 무중단 롤링이다 |
+| `rollout status` 3개 `successfully rolled out`, **39.4초** | 새 Pod가 새 SA로 떴다. 3.10의 `rolling-r2`(api + web 19.9초)에 worker가 더해졌다. worker는 long poll을 마칠 때까지 `old replicas are pending termination`이 이어져 가장 오래 걸렸다 |
+| **526건 중 `실패 0`** | SA를 바꾸는 배포도 평소 배포와 같은 무중단 롤링이다 |
 
 - **PDB(3.10)는 롤링을 막지 않는다.** 롤링은 Deployment가 직접 Pod를 지우는 것이라 eviction이 아니다. `maxUnavailable: 0`이 같은 일을 한다.
 - sensor-worker는 메시지가 없으면 long poll(최대 20초)을 마치고 끝나서 `old replicas are pending termination`이 잠깐 보일 수 있다 (3.10 7.1과 같음).
@@ -423,16 +436,16 @@ bash infra/step3/check/sa-check.sh after
 **이렇게 보이면 성공**:
 
 ```txt
-POD                              SA              AUTOMOUNT   VOLUMES               NODE
-dashboard-api-7d9c6b5f4-abcde    dashboard-api   false       tmp                   worker1
-dashboard-api-7d9c6b5f4-fghij    dashboard-api   false       tmp                   worker2
-sensor-worker-6f8b9c7d5-klmno    sensor-worker   false       tmp                   worker1
-sensor-worker-6f8b9c7d5-pqrst    sensor-worker   false       tmp                   worker2
-web-5b7c8d9e6-uvwxy              web             false       template,conf,tmp     worker1
-web-5b7c8d9e6-zabcd              web             false       template,conf,tmp     worker2
-sa-check (after)  2026-11-2x xx:xx:xx
+POD                              SA              AUTOMOUNT   VOLUMES             NODE
+dashboard-api-c775dcb68-hndb7    dashboard-api   false       tmp                 worker1
+dashboard-api-c775dcb68-rfp5w    dashboard-api   false       tmp                 worker2
+sensor-worker-7c68d695dd-4lmzn   sensor-worker   false       tmp                 worker1
+sensor-worker-7c68d695dd-7hhx9   sensor-worker   false       tmp                 worker2
+web-7cc6667d66-5ggwm             web             false       template,conf,tmp   worker1
+web-7cc6667d66-xtr6x             web             false       template,conf,tmp   worker2
+sa-check (after)  2026-11-22 20:44:12
 == dashboard-api
-  Pod: dashboard-api-7d9c6b5f4-abcde (worker1)
+  Pod: dashboard-api-c775dcb68-hndb7 (worker1)
   SA: dashboard-api
   토큰 자동 마운트 설정: Pod false · SA false
   토큰 볼륨: 없음
@@ -442,7 +455,7 @@ sa-check (after)  2026-11-2x xx:xx:xx
   앱 키 (Secret): 있음
   SDK 자격 증명 (키 뺌): 없음
 == sensor-worker
-  Pod: sensor-worker-6f8b9c7d5-klmno (worker1)
+  Pod: sensor-worker-7c68d695dd-4lmzn (worker1)
   SA: sensor-worker
   토큰 자동 마운트 설정: Pod false · SA false
   토큰 볼륨: 없음
@@ -452,11 +465,11 @@ sa-check (after)  2026-11-2x xx:xx:xx
   앱 키 (Secret): 있음
   SDK 자격 증명 (키 뺌): 없음
 == web
-  Pod: web-5b7c8d9e6-uvwxy (worker1)
+  Pod: web-7cc6667d66-5ggwm (worker1)
   SA: web
   토큰 자동 마운트 설정: Pod false · SA false
   토큰 볼륨: 없음
-  토큰 폴더: 없음
+  토큰 폴더: 없음          ← 11/22 실행 때는 빈칸으로 나왔다 (표시 버그, 아래)
   IMDS · SDK: (Python 없음 · AWS를 안 부름 → 건너뜀)
 == verify
   (Running Pod 없음 → 건너뜀)
@@ -470,6 +483,8 @@ sa-check (after)  2026-11-2x xx:xx:xx
 | **토큰 폴더 `없음`** | `토큰으로 나는 누구` · `Secret 목록` 줄이 아예 안 나온다 (시도할 열쇠가 없다) |
 | IMDS · SDK 줄 | 3장과 같다 (원래 막혀 있었다) |
 | 노드마다 1개씩 | 3.10 분산 규칙이 SA 교체 롤링에서도 지켜졌다 |
+
+> **web `토큰 폴더:` 빈칸 (11/22)**: 폴더가 없어서 `ls`가 아무것도 안 냈는데, 빈 값을 `없음`으로 바꾸는 `sed`가 빈 입력에는 줄을 만들지 않아 빈칸이 됐다. 결과(폴더 없음)는 맞다. `sa-check.sh`를 셸 기본값(`${값:-없음}`)으로 고쳤다 (`git pull`).
 
 비교해서 보기:
 
@@ -487,6 +502,8 @@ ssh cp 'kubectl logs -n iot deploy/sensor-worker --tail=3; kubectl get pods -n i
 ```
 
 **이렇게 보이면 성공**: 둘 다 **`200`**, worker 로그에 오류 없음, `RESTARTS` **`0`**. 앱은 토큰을 원래 안 썼으므로 아무 변화가 없어야 맞다.
+
+11/22 결과: `/ → 200`, `/api/sensors → 200`, worker 로그 `Found credentials in environment variables` · `HTTP :8081` · `시작: 큐 https://sqs.ap-northeast-2.amazonaws.com/<계정 ID>/iot-ingest-queue`, 재시작 **0 · 0**. `Found credentials in environment variables` = boto3가 **Secret 키(환경 변수)** 를 쓴다 (8장과 같은 결론).
 
 ---
 
@@ -563,32 +580,36 @@ ssh cp 'for sa in envoy-gateway-system:envoy-gateway iot:dashboard-api; do
 **이렇게 보이면 성공** (예, 이름은 다를 수 있다):
 
 ```txt
-envoy-gateway-system   envoy-gateway-xxxxxxxxx-xxxxx            envoy-gateway                        <none>
-envoy-gateway-system   envoy-iot-gw-xxxxxxxxx-xxxxx             envoy-iot-gw-xxxxxxxx                <none>
-iot                    dashboard-api-7d9c6b5f4-abcde            dashboard-api                        false
-iot                    sensor-worker-6f8b9c7d5-klmno            sensor-worker                        false
-iot                    web-5b7c8d9e6-uvwxy                      web                                  false
-kube-system            calico-kube-controllers-xxxxxxxxx-xxxxx  calico-kube-controllers              <none>
-kube-system            calico-node-xxxxx                        calico-node                          <none>
-kube-system            coredns-xxxxxxxxx-xxxxx                  coredns                              <none>
-kube-system            etcd-cp                                  default                              <none>
-kube-system            kube-proxy-xxxxx                         kube-proxy                           <none>
-kube-system            metrics-server-xxxxxxxxx-xxxxx           metrics-server                       <none>
-local-path-storage     local-path-provisioner-xxxxxxxxx-xxxxx   local-path-provisioner-service-account <none>
-envoy-gateway-system:envoy-gateway   리소스 줄 2x
+envoy-gateway-system   envoy-gateway-5b96d8b5b-7b9jt            envoy-gateway                        true
+envoy-gateway-system   envoy-iot-gw-655764c76-fbhzn             envoy-iot-iot-gw-cdec0639            false
+iot                    dashboard-api-c775dcb68-hndb7            dashboard-api                        false
+iot                    sensor-worker-7c68d695dd-4lmzn           sensor-worker                        false
+iot                    web-7cc6667d66-5ggwm                     web                                  false
+kube-system            calico-kube-controllers-f496cd4cd-rg6dg  calico-kube-controllers              <none>
+kube-system            calico-node-4tvc5                        calico-node                          <none>
+kube-system            coredns-589f44dc88-g9q6z                 coredns                              <none>
+kube-system            kube-proxy-9nl4g                         kube-proxy                           <none>
+kube-system            metrics-server-64cf6c55d8-st9zt          metrics-server                       <none>
+kube-system            etcd-cp                                  <none>                               <none>
+kube-system            kube-apiserver-cp                        <none>                               <none>
+kube-system            kube-controller-manager-cp               <none>                               <none>
+local-path-storage     local-path-provisioner-54745b98cf-rwjhx  local-path-provisioner-service-account <none>
+envoy-gateway-system:envoy-gateway   리소스 줄 48
 iot:dashboard-api                    리소스 줄 3
 ```
 
 | Pod | API를 쓰는 이유 | 토큰 |
 | --- | --- | --- |
-| envoy-gateway (컨트롤러) | Gateway · HTTPRoute · Service · EndpointSlice를 지켜보고 Envoy 설정을 만든다 | **필요** (전용 SA + ClusterRole, Helm이 만듦) |
+| envoy-gateway (컨트롤러) | Gateway · HTTPRoute · Service · EndpointSlice를 지켜보고 Envoy 설정을 만든다 | **필요** (전용 SA + ClusterRole, Helm이 만듦). AUTOMOUNT **`true`**로 명시돼 있다 |
+| envoy-iot-gw (Envoy 프록시) | **안 쓴다.** 설정(xDS)은 apiserver가 아니라 컨트롤러에서 받는다 | Envoy Gateway가 SA `envoy-iot-iot-gw-...`에 **`false`**를 넣었다 = 우리와 같은 판단 |
 | calico-node · calico-kube-controllers | 노드 · Pod IP 할당 정보 | 필요 |
 | coredns · kube-proxy | Service · EndpointSlice로 DNS · 규칙을 만든다 | 필요 |
 | metrics-server · local-path-provisioner | 노드 지표 · PV 만들기 | 필요 |
 | **iot 앱 3개 · verify** | **안 쓴다** | **없음 (3.11)** |
-| etcd · apiserver 등 static Pod (`default`) | kubelet이 파일로 띄운다. 서로 인증서로 붙는다 | 해당 없음 |
+| etcd · apiserver · controller-manager (SA **`<none>`**) | kubelet이 파일로 띄운 static Pod라 SA가 없다. 서로 인증서로 붙는다 | 해당 없음 |
 
-- 마지막 두 줄은 `auth can-i --list`의 **리소스 줄 수**다. envoy-gateway 컨트롤러는 Gateway · Service · EndpointSlice 등 20개 넘게 읽고 쓴다. 앱 SA는 **3줄 = `selfsubject*` 뿐** (7.1).
+- 마지막 두 줄은 `auth can-i --list`의 **리소스 줄 수**다. envoy-gateway 컨트롤러는 **48줄**(Gateway · Service · EndpointSlice 등), 앱 SA는 **3줄 = `selfsubject*` 뿐** (7.1).
+- `<none>`인 Pod(calico · coredns 등)는 Pod에 설정이 없어 SA 설정(기본 켜짐)을 따른다 → 토큰이 들어가 있다. 이들은 API가 필요하니 맞다.
 - 이 Pod들의 SA · Role은 각 설치 파일(Calico manifest, Helm chart 등)의 것이라 손대지 않는다. "최소 권한"은 **필요한 만큼만 준다**는 뜻이지 모두 끈다는 뜻이 아니다.
 
 ---
@@ -625,11 +646,11 @@ bash infra/step3/check/sa-check.sh -a verify verify
 
 ```txt
 simulator 꺼짐
-job.batch/verify-xxxxx
-pod/verify-xxxxx-yyyyy condition met
-sa-check (verify)  2026-11-2x xx:xx:xx
+job.batch/verify-zzptj
+pod/verify-zzptj-nnngn condition met
+sa-check (verify)  2026-11-22 20:51:42
 == verify
-  Pod: verify-xxxxx-yyyyy (worker2)
+  Pod: verify-zzptj-nnngn (worker2)
   SA: verify
   토큰 자동 마운트 설정: Pod false · SA false
   토큰 볼륨: 없음
@@ -646,7 +667,7 @@ sa-check (verify)  2026-11-2x xx:xx:xx
 결과를 기다린다 (약 4분):
 
 ```bash
-ssh cp "kubectl logs -n iot -f ${JOB} --tail=-1" | tail -n 5
+ssh cp "kubectl logs -n iot -f ${JOB} --tail=-1" | grep -E '^결과:|verify-.*\.log$'
 ssh cp "kubectl get -n iot ${JOB} -o custom-columns=NAME:.metadata.name,STATUS:.status.conditions[-1].type"
 ```
 
@@ -654,15 +675,15 @@ ssh cp "kubectl get -n iot ${JOB} -o custom-columns=NAME:.metadata.name,STATUS:.
 
 ```txt
 결과: 16개 중 16개 통과
-== /results (이 PVC에 쌓인 결과)
-total xx
--rw-r--r-- 1 10001 10001 2xxx Nov 2x xx:xx verify-2026112xTxxxxxxZ.log
-...
+-rw-r--r-- 1 10001 10001 2767 Nov 19 15:48 verify-20261119T154446Z.log
+-rw-r--r-- 1 10001 10001 2767 Nov 19 15:54 verify-20261119T155054Z.log
+-rw-r--r-- 1 10001 10001 2767 Nov 22 11:54 verify-20261122T115137Z.log
 NAME           STATUS
-verify-xxxxx   Complete
+verify-zzptj   Complete
 ```
 
 - **`16개 중 16개 통과`**, Job **`Complete`**. TC-07 ~ 11 알림 이메일이 여러 통 오는 것은 정상 (3.6).
+- **11/22에는 처음 명령이 `| tail -n 5`여서 `결과:` 줄이 잘렸다** (끝 5줄이 `/results` 목록). 하지만 Job **`Complete`** = verify 종료 코드 0이고, 0은 16개 모두 통과일 때만 나온다 (1 실패 · 2 연결 실패 · 3 쓰기 실패, 3.6). 새 결과 파일 `verify-20261122T115137Z.log`(2767바이트, 3.7의 16/16 파일과 같은 크기)도 생겼다. 줄을 직접 보려면 `ssh worker2 'tail -n 1 /opt/local-path-provisioner/*verify-results*/verify-20261122T115137Z.log'`.
 - `/results` 쓰기(PVC, 3.7)도 그대로다. SA는 볼륨 권한과 상관없다 (파일 권한은 UID 10001 · `fsGroup`이 정한다).
 
 ---
@@ -685,18 +706,24 @@ curl -s -o /dev/null -w "/ → %{http_code}\n" "$GW/"
 ```txt
 deployment.apps/web patched
 NAME             DESIRED   CURRENT   READY   AGE
-web-5b7c8d9e6    2         2         2       10m
-web-8f9a0b1c2    1         0         0       10s
-NAME                  READY   STATUS    RESTARTS   AGE
-web-5b7c8d9e6-uvwxy   1/1     Running   0          10m
-web-5b7c8d9e6-zabcd   1/1     Running   0          10m
-... FailedCreate  replicaset/web-8f9a0b1c2  Error creating: pods "web-8f9a0b1c2-" is forbidden: error looking up service account iot/web-typo: serviceaccount "web-typo" not found
+web-54f99b8cc6   1         0         0       10s
+web-59ffdc4588   0         0         0       2d
+web-67f464b74    0         0         0       2d
+web-7bd5846c8d   0         0         0       43m
+web-7cc6667d66   2         2         2       17m
+web-cf6466b95    0         0         0       47h
+web-cf8fbf67f    0         0         0       47h
+NAME                   READY   STATUS    RESTARTS   AGE
+web-7cc6667d66-5ggwm   1/1     Running   0          17m
+web-7cc6667d66-xtr6x   1/1     Running   0          17m
+5s   Warning   FailedCreate   replicaset/web-54f99b8cc6   Error creating: pods "web-54f99b8cc6-" is forbidden: error looking up service account iot/web-typo: serviceaccount "web-typo" not found
 / → 200
 ```
 
 | 보이는 것 | 뜻 |
 | --- | --- |
-| 새 ReplicaSet `DESIRED 1 · CURRENT 0` | Pod를 **만들지도 못했다** (`Pending`이 아니라 아예 없음) |
+| 새 ReplicaSet `web-54f99b8cc6` `DESIRED 1 · CURRENT 0` | Pod를 **만들지도 못했다** (`Pending`이 아니라 아예 없음) |
+| `DESIRED 0` ReplicaSet 여럿 | 옛 버전 기록 (`revisionHistoryLimit: 5`, 3.9). `rollout undo`가 이것으로 돌아간다 |
 | **`serviceaccount "web-typo" not found`** | apiserver가 Pod 생성 단계에서 거절했다 (ServiceAccount admission) |
 | 옛 Pod 2개 **`Running`**, 화면 **`200`** | `maxUnavailable: 0` 이라 새 Pod가 Ready가 될 때까지 옛 Pod를 안 내린다 → **서비스는 그대로** |
 
@@ -707,7 +734,9 @@ ssh cp 'kubectl rollout undo -n iot deploy/web && kubectl rollout status -n iot 
         kubectl get deploy -n iot web -o jsonpath="{.spec.template.spec.serviceAccountName}{\"\n\"}"; kubectl get rs -n iot -l app.kubernetes.io/name=web'
 ```
 
-**이렇게 보이면 성공**: `deployment.apps/web rolled back` · `successfully rolled out`, SA **`web`**, 실패한 ReplicaSet은 `DESIRED 0`. 되돌리지 않고 `progressDeadlineSeconds: 120`(3.9)이 지나도록 두면 `kubectl rollout status`가 `ProgressDeadlineExceeded`로 실패를 알린다.
+**이렇게 보이면 성공**: `deployment.apps/web rolled back` · `successfully rolled out`, SA **`web`**, 실패한 ReplicaSet(`web-54f99b8cc6`)은 `DESIRED 0`, `web-7cc6667d66` `2 2 2` 그대로.
+
+11/22에는 맨 위에 `Warning: resource deployments/web was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation ...`이 나왔다. **정상이다.** undo는 클러스터 값만 되돌리고 apply 기록은 그대로 둔다. 기록(5.3에서 apply한 web.yaml)과 지금 값이 같으므로 다음 `kubectl apply`도 문제없다. 되돌리지 않고 `progressDeadlineSeconds: 120`(3.9)이 지나도록 두면 `kubectl rollout status`가 `ProgressDeadlineExceeded`로 실패를 알린다.
 
 - 교훈: SA 파일을 **먼저** apply 한다 (5.2). 3.12 Helm chart에서는 SA를 chart 안에 함께 넣어 순서 문제를 없앤다.
 
@@ -793,14 +822,14 @@ SQS 메시지       본 큐 0 · DLQ 0
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 3장 기준선 (SA · 토큰 폴더 · 나는 누구 · Secret 목록) | |
-| 4장 노드 IMDS (토큰 · 역할 · 인스턴스 프로필 · 홉 제한) | |
-| 5.3 `sa-apply` 요청 · 실패 · 롤아웃 시간 | |
-| 6장 앱 3개 토큰 폴더 · 볼륨 | |
-| 7장 `auth can-i` (`no` 칸 수 / 25) · RoleBinding | |
-| 6 · 8장 IMDS v1 · v2 · SDK (api · worker) | |
-| 9장 verify SA · 토큰 · 결과 | |
-| 10장 `FailedCreate` · 옛 Pod 유지 · 화면 | |
+| 실행 날짜 | 2026-11-22 |
+| 3장 기준선 (SA · 토큰 폴더 · 나는 누구 · Secret 목록) | 앱 3개 × 2 모두 `default`, `kube-api-access-*` 볼륨, 토큰 폴더 `ca.crt namespace token`, 토큰으로 `system:serviceaccount:iot:default` 로그인 됨, Secret 목록 403 |
+| 4장 노드 IMDS (토큰 · 역할 · 인스턴스 프로필 · 홉 제한) | 노드 토큰 56자 · 역할 404 · v1 401, 3대 모두 `required` · 홉 1 · 프로필 `None` |
+| 5.3 `sa-apply` 요청 · 실패 · 롤아웃 시간 | 526건 중 **실패 0**, 39.4초 |
+| 6장 앱 3개 토큰 폴더 · 볼륨 | 3개 × 2 모두 SA 앱 이름 · `false` · 토큰 볼륨 없음 · 토큰 폴더 없음 (web은 표시 버그로 빈칸, 고침), 노드마다 1개, worker 재시작 0 |
+| 7장 `auth can-i` (`no` 칸 수 / 25) · RoleBinding | **25 / 25 `no`**, iot SA RoleBinding 0. 리소스 줄 envoy-gateway 48 · dashboard-api 3 |
+| 6 · 8장 IMDS v1 · v2 · SDK (api · worker) | 둘 다 v1 `401`, v2 PUT `응답 없음`, SDK(키 뺌) `없음` |
+| 9장 verify SA · 토큰 · 결과 | SA `verify`, 토큰 없음, IMDS 같음, Job `Complete`(종료 코드 0 = 16/16), 결과 파일 `verify-20261122T115137Z.log` |
+| 10장 `FailedCreate` · 옛 Pod 유지 · 화면 | `serviceaccount "web-typo" not found`, 옛 Pod 2개 Running, `/ → 200`, undo 후 SA `web` |
 
 다음 단계: **3.12 Helm chart** (SA도 chart 안에 넣어 Deployment와 함께 배포).

@@ -104,8 +104,10 @@ check() {
   printf '  %s: Pod %s · SA %s\n' "토큰 자동 마운트 설정" "${pauto:-(없음)}" "${sauto:-(없음)}"
   printf '  %s: %s\n' "토큰 볼륨" "$(tr ' ' '\n' <<< "$vols" | grep -m1 '^kube-api-access-' || echo 없음)"
   if [ "$app" = web ]; then   # nginx 이미지: Python 없음 → 폴더만 본다
-    printf '  %s: %s\n' "토큰 폴더" \
-      "$(ssh cp "kubectl exec -n $NS $pod -c web -- sh -c 'ls /var/run/secrets/kubernetes.io/serviceaccount 2>/dev/null | tr \"\n\" \" \" || true'" | sed 's/ *$//;s/^$/없음/')"
+    local tdir
+    # 폴더가 없으면 ls가 아무것도 안 낸다 → 빈 값이면 "없음" (sed는 빈 입력에 줄을 만들지 않으므로 셸 기본값으로)
+    tdir=$(ssh cp "kubectl exec -n $NS $pod -c web -- sh -c 'ls /var/run/secrets/kubernetes.io/serviceaccount 2>/dev/null | tr \"\n\" \" \" || true'" | sed 's/ *$//')
+    printf '  %s: %s\n' "토큰 폴더" "${tdir:-없음}"
     printf '  %s: %s\n' "IMDS · SDK" "(Python 없음 · AWS를 안 부름 → 건너뜀)"
     return
   fi
