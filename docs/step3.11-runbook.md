@@ -738,7 +738,7 @@ ssh cp 'kubectl rollout undo -n iot deploy/web && kubectl rollout status -n iot 
 
 11/22에는 맨 위에 `Warning: resource deployments/web was previously managed with 'kubectl apply'. Rolling back will not update the kubectl.kubernetes.io/last-applied-configuration annotation ...`이 나왔다. **정상이다.** undo는 클러스터 값만 되돌리고 apply 기록은 그대로 둔다. 기록(5.3에서 apply한 web.yaml)과 지금 값이 같으므로 다음 `kubectl apply`도 문제없다. 되돌리지 않고 `progressDeadlineSeconds: 120`(3.9)이 지나도록 두면 `kubectl rollout status`가 `ProgressDeadlineExceeded`로 실패를 알린다.
 
-- 교훈: SA 파일을 **먼저** apply 한다 (5.2). 3.12 Helm chart에서는 SA를 chart 안에 함께 넣어 순서 문제를 없앤다.
+- 교훈: SA 파일을 **먼저** apply 한다 (5.2). 3.13 Helm chart에서는 SA를 chart 안에 함께 넣어 순서 문제를 없앤다.
 
 ---
 
@@ -833,4 +833,4 @@ SQS 메시지       본 큐 0 · DLQ 0
 | 10장 `FailedCreate` · 옛 Pod 유지 · 화면 | `serviceaccount "web-typo" not found`, 옛 Pod 2개 Running, `/ → 200`, undo 후 SA `web` |
 | 11장 요금 멈추기 | (화면 없음, 실행 후 채움) |
 
-다음 단계: **3.12 Helm chart** (SA도 chart 안에 넣어 Deployment와 함께 배포).
+다음 단계: **3.12 Helm vs Kustomize 비교** → **3.13 Helm chart 적용** (SA도 chart 안에 넣어 Deployment와 함께 배포).

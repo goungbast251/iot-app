@@ -12,7 +12,7 @@
 | **step2.2** | 이미지 빌드 속도 최적화 (Dockerfile 명령 순서, 빌드 캐시) (**3개만**, 11/17 다시 정리) | 개선 전후 빌드 시간 비교표, 소스만 바꾼 재빌드에서 재사용된 단계, [step2.2 안내서](step2.2-runbook.md) (3개 기준, 개선 전 = `:step2`), [이전 안내서 2장](step2x-runbook.md#2-step22-이미지-빌드-속도-최적화), [보고서 2장](step2x-report.md#2-step22-이미지-빌드-속도-최적화) | 완료 (11/16) |
 | **step2.3** | 이미지 크기 최적화 (멀티 스테이지, 베이스 이미지 선택, 빌드 컨텍스트 제외) | 방법별 개선 전후 빌드 시간 · 이미지 크기 비교표, [step2.3 안내서](step2.3-runbook.md) (3개 기준, 개선 전 = `:step2.2`) | 완료 (11/17) |
 | **step2.4** | Compose로 APP · DB 함께 실행 | `compose.yaml`과 실행 결과, [step2.4 안내서](step2.4-runbook.md) | 완료 (11/17) |
-| step3 | EC2 위 Kubernetes (kubeadm 직접 구축, EKS 아님), 실제 IoT Core · SQS · DynamoDB · SNS | 원시 매니페스트 → Helm → Kustomize(ec2 · eks overlay), Gateway API, 같은 시나리오 통과. [세부 계획](#3-step3-세부-계획-2026-11-18-확정) | 계획 확정 (11/18), 11/19부터 |
+| step3 | EC2 위 Kubernetes (kubeadm 직접 구축, EKS 아님), 실제 IoT Core · SQS · DynamoDB · SNS | 원시 매니페스트 → Helm chart (Kustomize는 비교만, 11/22), Gateway API, 같은 시나리오 통과. [세부 계획](#3-step3-세부-계획-2026-11-18-확정) | 계획 확정 (11/18), 11/19부터 |
 | step4 | AWS 전체 (EKS Auto Mode, KEDA, ALB) | 최종 아키텍처 | |
 
 step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Compose를 쓴다.
@@ -114,7 +114,7 @@ step2의 "compose 사용 안 함"은 step2에만 해당한다. step2.4에서 Com
 
 ## 3. step3 세부 계획 (2026-11-18 확정)
 
-EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실제 AWS 서비스(IoT Core · SQS · SNS · DynamoDB)에 앱 3개를 올린다. 원시 매니페스트 → Helm → Kustomize 순서로 바꿔 가며, 모든 하위 단계의 끝은 지금처럼 **자동 검증 16/16**이다.
+EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실제 AWS 서비스(IoT Core · SQS · SNS · DynamoDB)에 앱 3개를 올린다. 원시 매니페스트 → Helm chart 순서로 바꿔 가며 (Kustomize는 3.12에서 비교 후 쓰지 않기로 함, 11/22), 모든 하위 단계의 끝은 지금처럼 **자동 검증 16/16**이다.
 
 참고 강의: "Kubernetes Core" (Rocky Linux 9, K8s v1.36, containerd SystemdCgroup, Calico IPIP, Pod 10.244.0.0/16, Service 10.96.0.0/12, 노드 cp 192.168.56.10 / worker1 .11 / worker2 .12).
 
@@ -127,7 +127,7 @@ EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실�
 | Pod의 AWS 자격 증명 | 워크로드별 IAM 사용자 키를 K8s Secret에 저장 (step4에서 Pod Identity로 교체) |
 | 스토리지 | local-path. 대상은 verify Job 결과 보관 PVC (step4는 EBS) |
 | 알림 | SNS 이메일 구독 |
-| 패키징 | 앱은 Helm chart, Kustomize overlay가 `helmCharts:`로 감싸고 환경별 values · patch(ec2, eks) |
+| 패키징 | **Helm chart만** (11/22 변경. 처음엔 Kustomize overlay가 `helmCharts:`로 감싸는 구조). 환경 차이는 `values.yaml`(EC2) · `values-eks.yaml`(step4). 비교 · 이유: [step3.12](step3.12-helm-vs-kustomize.md) |
 | kubectl | cp 노드에 SSH로 접속해서 사용 |
 | 권한 | 앱마다 전용 SA, `automountServiceAccountToken: false`. K8s API를 쓰는 Pod는 만들지 않음. 운영자 Role 없음 |
 | 앱 코드 | **수정 없음.** 이미지는 Docker Hub `goungbast251/*:step2.4` 그대로 |
@@ -137,11 +137,11 @@ EC2 3대 위에 kubeadm으로 Kubernetes를 직접 구축하고, EKS만 뺀 실�
 | simulator | WSL에서 실행 (클러스터에 올리지 않음). **확인할 때만 켜고 끝나면 끈다** (11/19 결정: 24시간 실행 안 함, 요청 요금 · 큐 쌓임 방지). verify 중에는 반드시 꺼져 있어야 한다 |
 | verify | **필요할 때 직접 실행하는 Job** (CronJob은 쓰지 않음, 11/18 결정). 결과는 PVC에 저장 |
 | 새 이미지 | `goungbast251/iot-simulator:step3` (verify Job용). Docker Hub의 `:step2`는 커밋 `87293bb`(step2.1 이전) 이미지라 root로 실행돼 `runAsNonRoot`를 통과하지 못함. simulator 코드는 그 뒤로 안 바뀌었고 Dockerfile만 비루트(UID 10001). Docker Hub push는 사용자가 노트북에서 |
-| chart 밖에 두는 것 | **PVC `verify-results`와 Secret 3개(`aws-sensor-worker`, `aws-dashboard-api`, `iot-device-cert`)는 Helm chart · Kustomize에 넣지 않고 `kubectl`로 직접 관리** (11/18 결정). 원시 → Helm → Kustomize로 바꿀 때 지워지지 않게 (3.7 결과 보존, 키는 Git 밖). chart는 이름으로만 참조 |
+| chart 밖에 두는 것 | **PVC `verify-results`와 Secret 3개(`aws-sensor-worker`, `aws-dashboard-api`, `iot-device-cert`)는 Helm chart에 넣지 않고 `kubectl`로 직접 관리** (11/18 결정). 원시 → Helm으로 바꿀 때 지워지지 않게 (3.7 결과 보존, 키는 Git 밖). chart는 이름으로만 참조 |
 | 버전 고정 | Kubernetes v1.36(지원 종료 2027-06-28), Calico 3.33(1.35 ~ 1.37 테스트), Envoy Gateway **v1.10**(K8s 1.34 ~ 1.37, 지원 종료 2027-05-05). v1.8은 1.36 미지원 · 2026-11-08 지원 종료라 쓰지 않음 (11/18 확인) |
 | 비밀값 | 키 · 인증서 · kubeconfig · join 명령은 레포 밖 `~/.iot-step3/`에만. `.gitignore`에 안전장치 패턴 추가 (11/18) |
 
-필수 요소: 무중단 롤링 업데이트(readiness, 업데이트 파라미터, 정상 종료), Helm, Kustomize(base/overlay: EC2 · EKS), Gateway API로 노출, 리소스 요청 · 분산 배치 · PDB, 전용 ServiceAccount와 최소 권한.
+필수 요소: 무중단 롤링 업데이트(readiness, 업데이트 파라미터, 정상 종료), Helm, Kustomize(base/overlay: EC2 · EKS → 3.12에서 Helm과 비교 · 정리, 적용은 Helm만), Gateway API로 노출, 리소스 요청 · 분산 배치 · PDB, 전용 ServiceAccount와 최소 권한.
 
 강의 중 반영하지 않는 것: Sidecar(같은 Pod에 둘 이유가 없고 로그는 step4 Fluent Bit), DaemonSet(노드별 워크로드가 없어 관찰만), MetalLB · LoadBalancer(AWS에서 ARP가 동작하지 않음 → NodePort), NetworkPolicy(선택), Vagrant 스냅샷(EBS 스냅샷으로 대체).
 
@@ -177,7 +177,6 @@ infra/step3/check/   probe-loop.sh (요청 실패 세기), check-seq.py (seq 연
 deploy/kubectl/      chart 밖에서 직접 관리: pvc-verify-results.yaml, Secret 만드는 명령 안내 (값은 ~/.iot-step3/)
 deploy/raw/          원시 매니페스트 (3.6 ~ 3.11)
 deploy/charts/iot-app/
-deploy/kustomize/{base,overlays/ec2,overlays/eks}
 docs/step3-runbook.md, docs/step3-report.md
 ```
 
@@ -206,8 +205,8 @@ docs/step3-runbook.md, docs/step3-report.md
 | 3.9 무중단 롤링 ([안내서](step3.9-runbook.md), `infra/step3/check/`) | 기준선(probe · preStop 없이 교체할 때 실패 건수) → maxUnavailable 0, maxSurge 1, minReadySeconds 5, progressDeadlineSeconds 120, readiness 촘촘히, startupProbe(api, 실측 시작 약 3초) · readiness 1초 · preStop sleep 2(web, api. 실측 Envoy 반영 0.3초 안 + 여유. kubelet `sleep` 동작이라 이미지에 명령 불필요), grace 30초(worker 포함, long poll 상한 20초). 값은 5.1 실측(시작 시간 · 옛 Pod 마지막 요청 → 종료 신호)으로 정한다. 측정 함수 `measure`(probe-loop 90초 + `rollout restart`)로 기준선 ① 지금 그대로 · ② probe 없음 · 개선 후를 같은 방법으로 잰다. 실패한 롤아웃 → `rollout undo` → 매니페스트 동기화 | 교체 중 요청 실패 0건 (`probe-loop.sh`), sensor-worker 교체 중 데이터 누락 없음 (`check-seq.py`) |
 | 3.10 리소스 · 분산 · PDB ([안내서](step3.10-runbook.md), metrics-server v0.9.1, `top-sample.sh`) | metrics-server, `top` 실측으로 requests · limits, QoS, replicas 2 + topologySpread(maxSkew 1, DoNotSchedule, nodeTaintsPolicy Honor, matchLabelKeys pod-template-hash), PDB minAvailable 1, 요청을 보내면서 drain, uncordon 후 재분산, PDB 없을 때와 비교 | drain 중 실패 0건 (`probe-loop.sh`) |
 | 3.11 전용 SA ([안내서](step3.11-runbook.md), `deploy/raw/01-serviceaccounts.yaml`, `sa-check.sh`) | SA 4개(sensor-worker, dashboard-api, web, verify) + `default` 토큰 끄기, serviceAccountName, 토큰 폴더 없음 · `auth can-i --list` 확인, Pod에서 IMDS(169.254.169.254) 자격 증명을 못 가져오는지 확인, SA와 IAM 대응표 | 4개 모두 토큰 없음, IMDS 차단 |
-| 3.12 Helm chart | `deploy/charts/iot-app`. values로 이미지 · replicas · resources · probe · 롤링 · 분산 · Secret 이름 · PVC 이름 · Gateway 분리 (PVC · Secret · ConfigMap `iot-aws` 자체는 chart 밖). 전환: 원시 앱 리소스를 지우고(`kubectl delete -f deploy/raw/apps/`, PVC · Secret은 남음) `helm install`, 중단 시간 기록. checksum/config 주석, lint, template + kubeconform, install, upgrade, history, rollback | 같은 시나리오 16/16 |
-| 3.13 Kustomize | cp에 kustomize 설치(helm은 3.8). base는 helmCharts, overlays/ec2(local-path, NodePort, Secret envFrom, Docker Hub 이미지), overlays/eks(Secret 참조 제거 patch, ECR 자리, 렌더링 검증만. gp3 PVC는 chart 밖 파일로 step4에서). 전환: `helm uninstall`(PVC · Secret은 chart 밖이라 남음) → `kustomize build --enable-helm \| kubectl apply`, 롤백은 Git 기준 | ec2 overlay로 16/16, eks overlay 렌더링 통과 |
+| 3.12 Helm vs Kustomize ([비교 문서](step3.12-helm-vs-kustomize.md)) | 실행 없음. 두 도구를 이 프로젝트 기준으로 비교: 방식(템플릿 vs overlay), Helm으로 안 되는 것(열지 않은 필드 patch · 설정 변경 자동 재시작 · CRD 업그레이드), Kustomize로 안 되는 것(조건 · 반복 · release 기록 · 묶음 rollback · 정리), 둘 다 쓰지 않는 이유(`helmCharts`는 렌더링만 → Helm 장점이 사라짐). **결정: Helm chart만** (11/22) | 선택과 이유, 3.13 계획 |
+| 3.13 Helm chart 적용 | `deploy/charts/iot-app`. values로 이미지 · replicas · resources · probe · 롤링 · 분산 · Secret 이름/사용 여부 · PVC 이름 · Gateway 분리 (PVC · Secret · ConfigMap `iot-aws` 자체는 chart 밖). SA 4개는 chart 안. `values-eks.yaml`(Secret 참조 끔, ECR 자리)은 렌더링 검증만. checksum/config 주석, lint, template + kubeconform, 원시 매니페스트와 렌더링 diff. 전환: **`helm install --take-ownership`으로 기존 리소스를 지우지 않고 넘겨받기 + `probe-loop` 실패 0** (처음 계획의 delete → install 중단 대신). upgrade, history, rollback | 전환 중 실패 0, 같은 시나리오 16/16, eks values 렌더링 통과 |
 | 3.14 정리 | runbook과 report, step3 · step4 차이표, AWS와 EC2 삭제 후 고아 자원 0 확인 | 고아 자원 0 |
 
 ### 작업 규칙
