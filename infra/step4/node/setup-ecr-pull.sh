@@ -19,8 +19,15 @@ printf '%-8s %-30s %s\n' "NODE" "KUBELET 플래그" "IAM 역할 (IMDS)"
 for n in cp worker1 worker2; do
   ssh "$n" 'bash -s' <<'NODE' | { read -r flag role; printf '%-8s %-30s %s\n' "$n" "$flag" "$role"; }
 flag=$(ps -o args= -C kubelet | grep -q -- --image-credential-provider-config && echo "있음" || echo "없음")
-t=$(curl -s -m 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token)
-role=$(curl -s -m 2 -H "X-aws-ec2-metadata-token: $t" http://169.254.169.254/latest/meta-data/iam/security-credentials/ | grep -v '<' || true)
+# 역할을 붙인 직후에는 IMDS에 자격 증명이 늦게 나타날 수 있다 → 역할이 보일 때까지 최대 30초 (역할 없는 노드는 404 → 없음)
+role=""
+for i in $(seq 1 15); do
+  t=$(curl -s -m 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' http://169.254.169.254/latest/api/token)
+  out=$(curl -s -m 2 -w '\n%{http_code}' -H "X-aws-ec2-metadata-token: $t" http://169.254.169.254/latest/meta-data/iam/security-credentials/)
+  [ "${out##*$'\n'}" = 200 ] && { role=${out%$'\n'*}; break; }
+  [ "$flag" = "없음" ] && break   # 플러그인이 없는 노드(cp)는 기다리지 않는다
+  sleep 2
+done
 echo "$flag ${role:-없음}"
 NODE
 done

@@ -85,7 +85,8 @@ Failed   Failed to pull image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com
 | 노드에 자격이 없다 | 3.0에서 EC2에 **IAM 역할을 붙이지 않았다** (앱 Pod의 AWS 권한은 Secret 키로만) |
 | containerd는 토큰을 모른다 | WSL의 `docker login`(4.0.2)은 WSL에만 남는다. 노드의 containerd는 따로 받아야 한다 |
 
-> 메시지 문구는 containerd 버전에 따라 조금 다를 수 있다. **pull이 실패하고 원인이 인증(401 · authorization)**이면 된다.
+> 메시지 문구는 containerd 버전에 따라 조금 다를 수 있다. **pull이 실패하고 원인이 인증(401 · authorization)**이면 된다.<br />
+> 주소 끝이 **`:None`**이면 스크립트가 태그를 못 찾은 것이다 (11/23 고침, 10장). 이미 3 · 4장을 했다면 **역할 · 플러그인이 없는 cp**로 같은 실패를 볼 수 있다: `bash infra/step4/node/ecr-pull-test.sh cp`
 
 ---
 
@@ -375,6 +376,8 @@ bash infra/step3/stop-step.sh
 | 4장 표 `IAM 역할 (IMDS) 없음` (worker) | 3장을 안 함 · 붙이기 직후 | 3장 결과 확인, 10초 뒤 다시 |
 | 5장 여전히 `401 Unauthorized` | 플래그가 프로세스에 없음 · 역할 없음 | 4장 마지막 표에서 그 worker가 `있음 iot-step4-node-ecr-role`인지 |
 | 5장 `403 ... not authorized to perform: ecr:BatchGetImage` | 정책 대상이 다름 (리포지토리 이름 · 계정 · 리전) | `aws iam get-role-policy --role-name iot-step4-node-ecr-role --policy-name iot-step4-node-ecr-pull` |
+| 1 · 5장 주소가 `iot-web:None`, `pull access denied` · `NotFound` | (11/23 고침 전) 태그 없는 이미지가 가장 최근이라 태그를 못 찾음 (4.0.2 6장 거절 시험이 남긴 것, 자동 삭제 규칙이 1일 뒤 지움) | `git pull` 후 다시 실행 (태그 있는 이미지 중 최근 것을 고른다). 또는 `TAG=eeb9afa bash infra/step4/node/ecr-pull-test.sh worker1` |
+| 4장 표 IMDS 칸에 `"http://www.w3.org/...dtd">` | (11/23 고침 전) 404 HTML을 역할 이름으로 잘못 보여 줌 · 역할을 붙인 직후라 아직 안 보임 | `git pull` 후 `setup-ecr-pull.sh` 다시 실행 (다시 실행해도 된다, 역할이 보일 때까지 30초 기다린다) |
 | 5장 `상태:`가 빈칸 · `Pending`만 | 60초 안에 결정이 안 남 | `KEEP=1`로 다시 실행 후 `ssh cp kubectl describe pod -n default ecr-test-worker1` |
 | 6장 `SDK 자격 증명 (키 뺌): iam-role (찾음!)` | **홉 제한이 1이 아님** → Pod가 노드 역할을 씀 | 즉시 멈춤. `aws ec2 describe-instances --query 'Reservations[].Instances[].MetadataOptions'`로 `HttpPutResponseHopLimit` 확인, 1로 `modify-instance-metadata-options` |
 | `ssh: Could not resolve hostname cp` | 기동 뒤 ssh_config 안 바뀜 | `bash infra/step3/ec2/start-cluster.sh` 다시 (노드 표 · ssh_config를 다시 쓴다) |

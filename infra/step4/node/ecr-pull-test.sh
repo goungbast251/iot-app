@@ -13,8 +13,12 @@ source "$(dirname "$0")/env.sh"
 NODE="${1:-worker1}"
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 REGISTRY="$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com"
+# 태그가 있는 이미지 중 가장 최근 것 (태그 없는 이미지는 건너뛴다: 4.0.2 6장 거절 시험 등에서 생길 수 있음)
 TAG="${TAG:-$(aws ecr describe-images --repository-name iot-web \
-  --query 'sort_by(imageDetails,&imagePushedAt)[-1].imageTags[0]' --output text)}"
+  --query 'sort_by(imageDetails[?imageTags], &imagePushedAt)[-1].imageTags[0]' --output text)}"
+if [ -z "$TAG" ] || [ "$TAG" = "None" ]; then
+  echo "iot-web에 태그가 있는 이미지가 없다 (4.0.2). TAG=<태그> 로 직접 지정할 수 있다." >&2; exit 1
+fi
 IMG="$REGISTRY/iot-web:$TAG"
 POD="ecr-test-$NODE"
 echo "== $NODE 에서 pull: $IMG"
