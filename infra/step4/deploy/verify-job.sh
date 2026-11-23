@@ -19,6 +19,8 @@ echo "$JOB"
 # shellcheck disable=SC2029
 ssh cp "kubectl logs -n $NAMESPACE -f $JOB --tail=-1 2>/dev/null || (sleep 10; kubectl logs -n $NAMESPACE -f $JOB --tail=-1)" \
   | grep -E '^결과|verify-.*\.log$' || true
+# 로그가 끝난 직후에는 Job 상태가 아직 비어 있을 수 있다 → Complete(또는 Failed)가 될 때까지 최대 60초
 # shellcheck disable=SC2029
-ssh cp "kubectl get -n $NAMESPACE $JOB -o custom-columns=NAME:.metadata.name,STATUS:.status.conditions[-1].type
+ssh cp "kubectl wait -n $NAMESPACE $JOB --for=condition=Complete --timeout=60s > /dev/null 2>&1 || true
+        kubectl get -n $NAMESPACE $JOB -o custom-columns=NAME:.metadata.name,STATUS:.status.conditions[-1].type
         kubectl get pods -n $NAMESPACE -l batch.kubernetes.io/job-name=${JOB#job.batch/} -o custom-columns=POD:.metadata.name,NODE:.spec.nodeName,IMAGE:.spec.containers[0].image"
