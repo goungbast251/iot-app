@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: {{ $v.name }}
-          image: {{ .Values.image.registry }}/{{ $v.image }}:{{ $v.tag }}
+          image: {{ include "iot.registry" . }}/{{ $v.image }}:{{ $v.tag }}
           command:
             - bash
             - -c

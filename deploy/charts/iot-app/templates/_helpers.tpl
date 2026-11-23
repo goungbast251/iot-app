@@ -4,9 +4,14 @@ app.kubernetes.io/name: {{ . }}
 app.kubernetes.io/part-of: iot
 {{- end }}
 
-{{/* 이미지 주소: <registry>/<이름>:<tag> */}}
+{{/* 이미지 주소: <registry>/<이름>:<tag>
+     step4.0.4: registry(ECR 주소 = 계정 ID)는 chart에 두지 않는다 → infra/step4/deploy/helm-upgrade.sh 가 --set 으로 넣는다 */}}
+{{- define "iot.registry" -}}
+{{ required "image.registry가 비어 있다: bash infra/step4/deploy/helm-upgrade.sh 로 배포한다 (ECR 주소는 계정 ID라 chart 밖)" .Values.image.registry }}
+{{- end }}
+
 {{- define "iot.image" -}}
-{{ .root.Values.image.registry }}/{{ .image }}:{{ .root.Values.image.tag }}
+{{ include "iot.registry" .root }}/{{ .image }}:{{ .root.Values.image.tag }}
 {{- end }}
 
 {{/* 3.9 무중단 롤링 (Deployment spec) */}}

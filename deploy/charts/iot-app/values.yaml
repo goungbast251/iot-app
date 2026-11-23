@@ -1,10 +1,12 @@
-# step3.13 기본값 = step3 (EC2 · kubeadm · Docker Hub · Secret 키)
+# step3.13 기본값 = step3 (EC2 · kubeadm · Secret 키). step4.0.4부터 이미지는 ECR (태그 = 4.0.2에서 올린 커밋)
 #   step4(EKS)는 values-eks.yaml로 덮어쓴다: helm template iot . -f values-eks.yaml
 #   값의 근거는 3.6 ~ 3.11 안내서 (원시 매니페스트 deploy/raw/ 와 렌더링 결과가 같다)
 
 image:
-  registry: goungbast251        # Docker Hub 사용자. step4: <계정>.dkr.ecr.ap-northeast-2.amazonaws.com
-  tag: step2.4                  # 앱 3개 공통 태그 (latest 금지)
+  registry: ""                  # ECR <계정>.dkr.ecr.ap-northeast-2.amazonaws.com — 계정 ID라 chart 밖 (4.0.4)
+                                #   infra/step4/deploy/helm-upgrade.sh 가 --set image.registry 로 넣는다. 비면 렌더링 실패
+                                #   (step2.4 ~ 3.14: goungbast251 = Docker Hub)
+  tag: eeb9afa                  # 앱 3개 공통 태그 = 4.0.2 push 커밋 (latest 금지, ECR은 덮어쓰기 금지)
 
 # 앱 공통 설정 → ConfigMap iot-app-config (3.6). 계정 · 엔드포인트 값은 chart 밖 ConfigMap iot-aws
 config:
@@ -127,7 +129,7 @@ verify:
   job: false
   name: verify                  # SA 이름 (SA는 release에 들어간다)
   image: iot-simulator
-  tag: step3
+  tag: eeb9afa             # 4.0.2 push 커밋 (step3까지: step3)
   certSecret: iot-device-cert   # chart 밖
   pvcName: verify-results       # chart 밖 (3.7)
   activeDeadlineSeconds: 900
