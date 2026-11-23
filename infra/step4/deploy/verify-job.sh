@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# step4.0.4 verify Job (TC-01 ~ 16)을 ECR 이미지로 실행 (WSL에서 실행)
-#   3.13 9장과 같다: chart 값으로 렌더링만 해서 kubectl create (release 밖). registry만 --set 으로 넣는다
+# step4 verify Job (TC-01 ~ 16)을 ECR 이미지로 실행 (WSL에서 실행)
+#   3.13 9장과 같다: cp에 복사한 chart(helm-upgrade.sh)로 렌더링만 해서 kubectl create (release 밖)
+#   4.0.5부터 ECR 주소 · 태그는 iot-manifests values.yaml 그대로 (--set 없음)
 #   WSL의 simulator가 켜져 있으면 결과가 섞이므로 먼저 끈다
 # 실행: bash infra/step4/deploy/verify-job.sh   (helm-upgrade.sh 다음)
 set -euo pipefail
@@ -13,7 +14,7 @@ if pgrep -f 'python -m sim' > /dev/null; then echo "simulator가 아직 켜져 �
 echo "simulator 꺼짐"
 
 # shellcheck disable=SC2029  # 값은 WSL에서 정해서 보낸다
-JOB=$(ssh cp "helm template $RELEASE $CHART_REMOTE -n $NAMESPACE --set image.registry=$REGISTRY --set verify.job=true \
+JOB=$(ssh cp "helm template $RELEASE $CHART_REMOTE -n $NAMESPACE --set verify.job=true \
   --show-only templates/verify-job.yaml | kubectl create -f - -o name")
 echo "$JOB"
 # shellcheck disable=SC2029

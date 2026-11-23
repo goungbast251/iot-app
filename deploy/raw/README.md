@@ -1,6 +1,6 @@
 # deploy/raw — 원시 매니페스트 (step3.6 ~ 3.11)
 
-**step3.13부터 앱은 Helm chart(`deploy/charts/iot-app`, release `iot`)로 배포한다.** 이 폴더는 3.6 ~ 3.11 기록과
+**step3.13부터 앱은 Helm chart(release `iot`)로 배포한다.** chart는 3.13 ~ 4.0.4 `deploy/charts/iot-app` → **4.0.5부터 `iot-manifests` 레포 `charts/iot-app`**. 이 폴더는 3.6 ~ 3.11 기록과
 `infra/step3/check/chart-vs-raw.py`(chart 렌더링 결과와 값 비교)용으로 남긴다.
 
 | 파일 | 3.13 이후 |
