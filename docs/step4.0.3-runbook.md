@@ -15,7 +15,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 10. 문제 해결에서 같은 증상을 찾는다.
 - **클러스터를 켠다** (EC2 시간당 요금). 끝나면 9장에서 `stop-step.sh`로 정지한다.
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** IAM 스크립트는 AWS 흉내 서버(moto)에서 만들기 → 다시 실행 → 지우기 → 다시 만들기를 확인했다. 노드 설치 스크립트는 작업 환경에서 실제 바이너리를 받아 **체크섬 확인 · 설정 · 플래그 덧붙이기 · 다시 실행 · kubelet이 안 뜰 때 되돌리기**를 확인했다 (kubelet · systemctl은 흉내). 실제 노드 · Pod 결과는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> **실제 결과 (11/23):** 모든 확인을 통과했다. 실행 중 테스트 스크립트 버그 2개(태그가 `None`, 옛 Pod 이벤트 표시)와 4장 표 IMDS 칸 표시 버그를 고쳤다 (10장). 1장 실패는 설치 뒤라 **역할 · 플러그인이 없는 cp**에서 확인했고, 문구는 `401` 대신 **`no basic auth credentials`**였다. 아래 출력은 실제 값으로 고쳤다.<br />
 > 계정 ID(`111122223333`) · 인스턴스 ID · Pod 이름 · 시각 · pull 시간은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.** 노드 공인 IP는 보여도 된다.
 
@@ -64,18 +64,18 @@ bash infra/step3/ec2/start-cluster.sh
 
 ## 1. 지금은 왜 못 받는지 (노드 역할 없음)
 
-설치 전에 worker1에 ECR 이미지로 테스트 Pod를 띄워 본다:
+설치 전에 worker1에 ECR 이미지로 테스트 Pod를 띄워 본다 (이미 3 · 4장을 했다면 역할 · 플러그인이 없는 **cp**로 본다):
 
 ```bash
-bash infra/step4/node/ecr-pull-test.sh worker1
+bash infra/step4/node/ecr-pull-test.sh worker1    # 또는 cp
 ```
 
-**이렇게 보이면 성공** — pull이 **실패**한다 (`ErrImagePull` 또는 `ImagePullBackOff`, 메시지에 **`401 Unauthorized`** 또는 **`authorization`**):
+**이렇게 보이면 성공** — pull이 **실패**한다 (`ErrImagePull` 또는 `ImagePullBackOff`, 메시지 끝에 **`authorization failed`** · **`no basic auth credentials`** 또는 `401 Unauthorized`). 실제(11/23, cp):
 
 ```txt
-== worker1 에서 pull: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
+== cp 에서 pull: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
 상태: Pending ErrImagePull
-Failed   Failed to pull image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa": failed to pull and unpack image ...: failed to resolve reference ...: unexpected status from HEAD request to https://111122223333.dkr.ecr...: 401 Unauthorized
+Failed   Failed to pull image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa":  ... ": failed to resolve image: pull access denied, repository does not exist or may require authorization: authorization failed: no basic auth credentials
 (테스트 Pod 지움)
 ```
 
@@ -244,18 +244,20 @@ bash infra/step4/node/ecr-pull-test.sh worker1
 bash infra/step4/node/ecr-pull-test.sh worker2
 ```
 
-**이렇게 보이면 성공** — 두 노드 모두 **`Running`**, 이벤트 **`Pulled  Successfully pulled image`**:
+**이렇게 보이면 성공** — 두 노드 모두 **`Running`**, 이벤트 **`Pulled  Successfully pulled image`**. 실제(11/23):
 
 ```txt
 == worker1 에서 pull: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
 상태: Running
-Pulled   Successfully pulled image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa" in 1.2s (1.2s including waiting). Image size: 5600000 bytes.
+Pulled   Successfully pulled image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa" in 101ms (101ms including waiting). Image size: 5531367 bytes.
 (테스트 Pod 지움)
 == worker2 에서 pull: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
 상태: Running
-Pulled   Successfully pulled image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa" in 1.1s (1.1s including waiting). Image size: 5600000 bytes.
+Pulled   Successfully pulled image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa" in 105ms (105ms including waiting). Image size: 5531367 bytes.
 (테스트 Pod 지움)
 ```
+
+> 0.1초로 빠른 것은 레이어가 이미 노드에 있어서다. 그래도 `Always`라 매번 **ECR에 인증해 manifest를 확인**한다 — 같은 테스트가 역할 · 플러그인 없는 cp에서는 인증 실패였다 (1장).
 
 | 확인 | 왜 |
 | --- | --- |
@@ -336,7 +338,7 @@ ssh cp kubectl get nodes
 bash infra/step4/node/ecr-pull-test.sh worker2
 ```
 
-**이렇게 보이면 성공** — 3대 **`Ready`**, worker2 **`Running`** · **`Successfully pulled image`** (5장과 같다).
+**이렇게 보이면 성공** — 3대 **`Ready`**, worker2 **`Running`** · **`Successfully pulled image`** (5장과 같다). 실제(11/23): 3대 `Ready` (v1.36.5), worker2 `Running` · 123ms.
 
 ---
 
@@ -388,7 +390,7 @@ bash infra/step3/stop-step.sh
 
 | 확인 | 결과 | 장 |
 | --- | --- | --- |
-| 설치 전 | ECR pull **실패** (인증) | 1장 |
+| 설치 전 | ECR pull **실패** (`authorization failed: no basic auth credentials`, cp에서 확인) | 1장 |
 | 노드 역할 | `iot-step4-node-ecr-role` (토큰 + `iot-*` pull 3가지), **worker 2대만** | 3장 |
 | 플러그인 | `v1.36.2` **체크섬 일치**, 플래그 덧붙임, kubelet `active`, 노드 `Ready` | 4장 |
 | 설치 후 | worker1 · worker2 **`Running`**, `Successfully pulled image` (`Always`) | 5장 |
@@ -407,17 +409,18 @@ bash infra/step3/stop-step.sh
 | 앱 Pod의 AWS 권한 | 앱 키(Secret)만 | **변화 없음** (노드 역할에 닿지 못함) |
 | 클러스터 | 정지 | 정지 (9장) |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과 (11/23)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 1장 실패 메시지 | |
-| 3장 프로필 전파 대기 횟수 | |
-| 4장 sha256 · kubelet 상태 | |
-| 5장 pull 시간 (worker1 · worker2) | |
-| 6장 IMDS · SDK (3.11과 같은지) | |
-| 6장 호스트 네트워크 Pod | |
-| 7장 기동 뒤 pull | |
+| 실행 날짜 | 2026-11-23 |
+| 1장 실패 메시지 (cp) | `ErrImagePull` — `pull access denied ... authorization failed: no basic auth credentials` |
+| 3장 프로필 전파 대기 | 1번 (5초) 뒤 worker1 · worker2 붙임, cp 없음 |
+| 4장 sha256 · kubelet | `244b38319eaea0cf...` 일치, worker 2대 `kubelet active`, 노드 3대 `Ready` (v1.36.5), 표: cp `없음 없음` · worker `있음 iot-step4-node-ecr-role` |
+| 5장 pull 시간 | worker1 101ms · worker2 105ms (`Running`, 5531367 bytes) |
+| 6장 IMDS · SDK | dashboard-api(worker2) · sensor-worker(worker1) 모두 v1 `401 거부` · v2 `응답 없음` · SDK `없음` → **3.11과 같음** |
+| 6장 호스트 네트워크 Pod | worker에 `kube-system`의 `calico-node` 2 · `kube-proxy` 2 뿐 |
+| 7장 기동 뒤 pull | 3대 `Ready`, worker2 `Running` · 123ms |
+| 고친 것 | `ecr-pull-test.sh` 태그 `None` · 옛 이벤트 표시, `setup-ecr-pull.sh` IMDS 칸 (커밋 `c18ff19` · `8cfaf2b`) |
 
 다음 단계: **4.0.4 chart를 ECR 이미지로 배포** (`values.yaml`의 `image.registry` · `image.tag` · `verify.tag`를 ECR · `eeb9afa`로, `helm upgrade` 중 `probe-loop.sh` 실패 0, verify 16/16).
