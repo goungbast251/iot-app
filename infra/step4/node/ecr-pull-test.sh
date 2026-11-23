@@ -36,8 +36,11 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 echo "상태: $s"
-kubectl get events -n default --field-selector "involvedObject.name=$POD" --sort-by=.lastTimestamp \
+# 이번에 만든 Pod(uid)의 이벤트만 본다 (같은 이름으로 앞서 만든 Pod의 이벤트가 1시간 남아 있다)
+uid=$(kubectl get pod -n default "$POD" -o jsonpath='{.metadata.uid}')
+kubectl get events -n default --field-selector "involvedObject.uid=$uid" --sort-by=.lastTimestamp \
   -o custom-columns=REASON:.reason,MESSAGE:.message --no-headers \
-  | grep -E '^(Pulled|Failed) ' | head -2 | cut -c1-230
+  | grep -E '^(Pulled|Failed) ' | grep -v 'Error: ErrImagePull' | head -1 \
+  | awk '{ if (length($0) > 260) print substr($0, 1, 100) " ... " substr($0, length($0) - 150); else print }'
 if [ -z "$KEEP" ]; then kubectl delete pod -n default "$POD" --wait=false > /dev/null; echo "(테스트 Pod 지움)"; fi
 CP
