@@ -13,7 +13,7 @@ WSL에서 이미지 4개를 **`linux/amd64`로 빌드**해 4.0.1에서 만든 EC
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 9. 문제 해결에서 같은 증상을 찾는다.
 - 태그는 **실행할 때의 커밋**이라 내 화면과 다르다. 이 문서는 `a1b2c3d`로 적었다.
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** 스크립트는 AWS 흉내 서버(moto)와 가짜 `docker` 명령으로 흐름(로그인 → 빌드 → push → 같은 커밋이면 건너뜀 → 빌드 재료가 바뀌었으면 멈춤 → 스캔 → 목록)을 확인했다. 실제 빌드 · push · 거절 메시지 · 스캔 개수는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> **실제 결과 (11/23, 태그 `eeb9afa`):** 모든 확인을 통과했다. 예상과 달랐던 것은 ① 이미지 종류가 OCI manifest(5.1), ② 거절 메시지 문구(6장), ③ 스캔 CRITICAL이 앱 이미지에도 있음(7장, **기록만 하기로 함**)이다. 아래 출력은 실제 값으로 고쳤다.<br />
 > 계정 ID(`111122223333`) · 태그 · digest · 크기 · 스캔 개수는 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.**
 
@@ -117,7 +117,7 @@ aws ecr get-login-password --region ap-northeast-2 \
 | 보이는 것 | 뜻 |
 | --- | --- |
 | 사용자 이름이 늘 `AWS` | ECR은 IAM 자격으로 **12시간짜리 토큰**을 받아 비밀번호로 쓴다 (내 IAM 키를 Docker에 주지 않는다) |
-| `WARNING! Your password will be stored unencrypted in ~/.docker/config.json` | WSL Docker Engine은 비밀번호 저장소가 없어 파일에 둔다. **12시간 뒤 만료**되는 토큰이라 길게 남지 않는다 (스크립트는 이 경고를 숨긴다) |
+| `WARNING! Your credentials are stored unencrypted in '/home/<나>/.docker/config.json'` | WSL Docker Engine은 비밀번호 저장소가 없어 파일에 둔다. **12시간 뒤 만료**되는 토큰이라 길게 남지 않는다 (스크립트는 이 경고를 숨긴다) |
 | 12시간 뒤 push가 `no basic auth credentials` | 토큰 만료 → 다시 로그인 (스크립트는 실행할 때마다 로그인한다) |
 
 ---
@@ -151,17 +151,17 @@ Login Succeeded
 
 == 3/4 스캔 결과 (push 때 스캔, 끝날 때까지 기다림)
 IMAGE              STATUS    CRITICAL HIGH MEDIUM LOW (그 밖)
-iot-sensor-worker  COMPLETE         0    0      1   2 (0)
-iot-dashboard-api  COMPLETE         0    0      1   2 (0)
-iot-web            COMPLETE         0    1      3   2 (0)
-iot-simulator      COMPLETE         2   15     40  80 (5)
+iot-sensor-worker  COMPLETE         1   13      7   0 (0)
+iot-dashboard-api  COMPLETE         1   13      7   0 (0)
+iot-web            COMPLETE         7   24     20   7 (0)
+iot-simulator      COMPLETE        30  254    141  15 (453)
 
 == 4/4 ECR에 올라간 이미지 (태그 a1b2c3d)
 IMAGE              TAG       SIZE(MB)  DIGEST
-iot-sensor-worker  a1b2c3d       25.3  sha256:1f2e3d4c5b6a...
-iot-dashboard-api  a1b2c3d       24.8  sha256:2a3b4c5d6e7f...
-iot-web            a1b2c3d        6.1  sha256:3b4c5d6e7f80...
-iot-simulator      a1b2c3d      420.0  sha256:4c5d6e7f8091...
+iot-sensor-worker  a1b2c3d       35.6  sha256:156106ba9d9c...
+iot-dashboard-api  a1b2c3d       46.9  sha256:a61e4548891b...
+iot-web            a1b2c3d        5.3  sha256:ae451dc05dcb...
+iot-simulator      a1b2c3d      397.1  sha256:bb003fc7eaef...
 
 == 완료
 이미지 주소: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/<이름>:a1b2c3d
@@ -170,7 +170,7 @@ iot-simulator      a1b2c3d      420.0  sha256:4c5d6e7f8091...
 ```
 
 - **`올림` 4줄 모두 `linux/amd64`**, 사용자는 **`10001`**(web만 nginx 비루트 **`101`**). 스캔 **`COMPLETE`** 4줄.
-- 스캔 개수 · 크기 · digest는 예시다 (실제 값은 7장에서 기록). 크기는 ECR에 저장된 **압축 크기**라 `docker images`의 크기보다 작다.
+- 스캔 개수 · 크기는 11/23 실제 값이다 (태그 `eeb9afa`, 빌드 · push 약 3분). 스캔 개수는 베이스 이미지 패치 상태에 따라 달라진다 (7장). 크기는 ECR에 저장된 **압축 크기**라 `docker images`의 크기보다 작다.
 - 다시 실행하면 2/4가 **`있음 ... (같은 커밋 이미지가 이미 ECR에 있다 → 건너뜀)`** 4줄이 된다.
 
 | 스크립트 단계 | 명령 | 포인트 |
@@ -198,16 +198,16 @@ for r in iot-sensor-worker iot-dashboard-api iot-web iot-simulator; do
 done
 ```
 
-**이렇게 보이면 성공** — 4줄, 태그가 **커밋 7자리**, 종류가 **`...manifest...`** (`index` · `manifest.list`가 아님):
+**이렇게 보이면 성공** — 4줄, 태그가 **커밋 7자리**, 종류가 **`...image.manifest...`** (`index` · `manifest.list`가 아님):
 
 ```txt
-iot-sensor-worker	a1b2c3d	application/vnd.docker.distribution.manifest.v2+json	2026-11-23T12:10:05+09:00
-iot-dashboard-api	a1b2c3d	application/vnd.docker.distribution.manifest.v2+json	2026-11-23T12:10:40+09:00
-iot-web	a1b2c3d	application/vnd.docker.distribution.manifest.v2+json	2026-11-23T12:11:30+09:00
-iot-simulator	a1b2c3d	application/vnd.docker.distribution.manifest.v2+json	2026-11-23T12:13:10+09:00
+iot-sensor-worker	a1b2c3d	application/vnd.oci.image.manifest.v1+json	2026-11-23T12:02:17.829000+09:00
+iot-dashboard-api	a1b2c3d	application/vnd.oci.image.manifest.v1+json	2026-11-23T12:02:39.020000+09:00
+iot-web	a1b2c3d	application/vnd.oci.image.manifest.v1+json	2026-11-23T12:02:47.572000+09:00
+iot-simulator	a1b2c3d	application/vnd.oci.image.manifest.v1+json	2026-11-23T12:05:16.200000+09:00
 ```
 
-> Docker 설정에 따라 종류가 `application/vnd.oci.image.manifest.v1+json`으로 나올 수 있다. 이것도 **이미지 하나**라는 뜻이라 같다. `...image.index...`나 `...manifest.list...`가 나오면 `--provenance=false`가 빠진 것이다 (9장).
+> 실제(11/23)는 **OCI manifest**였다 (WSL Docker가 containerd 이미지 저장소를 쓴다). Docker 설정에 따라 `application/vnd.docker.distribution.manifest.v2+json`으로 나올 수도 있다. 둘 다 **이미지 하나**라는 뜻이라 같다. `...image.index...`나 `...manifest.list...`가 나오면 `--provenance=false`가 빠진 것이다 (9장).
 
 ### 5.2 아키텍처 · 실행 사용자 · 커밋 라벨
 
@@ -254,15 +254,20 @@ docker push "$IMG"
 echo "후  $(aws ecr describe-images --repository-name iot-web --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)"
 ```
 
-**이렇게 보이면 성공** — push가 **`tag invalid`** · **`already exists`** · **`immutable`** 으로 거절되고, ECR digest가 **전 = 후**:
+**이렇게 보이면 성공** — push가 **`already exists`** · **`immutable`** 로 거절되고, ECR digest가 **전 = 후**:
 
 ```txt
-전  sha256:3b4c5d6e7f80...
+전  sha256:ae451dc05dcb759eca2d140469791c11d13b5ae2cc0c4741bed7a34f255309af
 The push refers to repository [111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web]
-...: Layer already exists
-tag invalid: The image tag 'a1b2c3d' already exists in the 'iot-web' repository and cannot be overwritten because the repository is immutable.
-후  sha256:3b4c5d6e7f80...
+576fe098e846: Layer already exists
+2ff4f29d8258: Pushed
+...
+d85e5dda2deb: Layer already exists
+error from registry: The image tag 'a1b2c3d' already exists in the 'iot-web' repository and cannot be overwritten because the tag is immutable.
+후  sha256:ae451dc05dcb759eca2d140469791c11d13b5ae2cc0c4741bed7a34f255309af
 ```
+
+> 레이어 몇 개가 `Pushed`로 나와도 된다. 레이어를 먼저 올리고 **마지막에 태그를 붙이는 순간 거절**되므로, 태그가 가리키는 이미지(digest)는 바뀌지 않는다.
 
 내 WSL의 `iot-web:<태그>`는 방금 만든 시험용 이미지로 바뀌었으므로 ECR 것으로 되돌린다 (WSL에서 **pull도 되는지** 함께 확인):
 
@@ -296,25 +301,38 @@ for r in iot-sensor-worker iot-dashboard-api iot-web iot-simulator; do
 done
 ```
 
-**이렇게 보이면 성공** — 이미지마다 `심각도  CVE 번호  패키지` 줄 (없으면 빈 줄):
+**이렇게 보이면 성공** — 이미지마다 `심각도  CVE 번호  패키지` 줄 (없으면 빈 줄). 실제(11/23, 일부):
 
 ```txt
 == iot-sensor-worker
+CRITICAL	CVE-2026-4738	zlib
+HIGH	CVE-2026-107496	openssl
+HIGH	CVE-2026-107778	krb5
+...
 == iot-dashboard-api
+CRITICAL	CVE-2026-4738	zlib
+HIGH	CVE-2026-107496	openssl
+...
 == iot-web
-HIGH	CVE-2026-xxxxx	libxml2
+CRITICAL	CVE-2025-15467	openssl
+CRITICAL	CVE-2026-4738	zlib
+...
 == iot-simulator
-CRITICAL	CVE-2026-xxxxx	...
-HIGH	CVE-2026-xxxxx	...
+CRITICAL	CVE-2026-31536	linux
+CRITICAL	CVE-2026-49261	mariadb
+...
 ```
 
-| 이미지 | 베이스 | 예상 |
-| --- | --- | --- |
-| `iot-sensor-worker` · `iot-dashboard-api` | `python:3.12-alpine` (step2.3 멀티 스테이지) | 적음 — 실행에 필요한 것만 남겼다 |
-| `iot-web` | `nginxinc/nginx-unprivileged:1.27-alpine-slim` | 적음 |
-| `iot-simulator` | `python:3.12` (Debian 전체) | **가장 많음** — 빌드 도구 · 라이브러리가 모두 들어 있다 |
+| 이미지 | 베이스 | CRITICAL / HIGH (11/23) | 주요 패키지 |
+| --- | --- | --- | --- |
+| `iot-sensor-worker` | `python:3.12-alpine` | **1 / 13** | zlib · openssl · krb5 |
+| `iot-dashboard-api` | `python:3.12-alpine` | **1 / 13** | zlib · openssl · krb5 |
+| `iot-web` | `nginxinc/nginx-unprivileged:1.27-alpine-slim` | **7 / 24** | openssl · zlib |
+| `iot-simulator` | `python:3.12` (Debian 전체) | **30 / 254** | linux · mariadb · tiff 등 |
 
-- 기본 스캔은 **운영체제 패키지의 알려진 취약점(CVE)**을 찾는다. 이번 단계에서는 **기록만** 한다 (배포를 막지 않음).
+- 기본 스캔은 **운영체제 패키지의 알려진 취약점(CVE)**을 찾는다. 앱 코드(파이썬 패키지)의 취약점이 아니라 **베이스 이미지 안의 패키지**다.
+- 예상(alpine은 적음)보다 많았다. 추정 원인 두 가지 (확인 안 함): ① `docker build`에 `--pull`이 없어 WSL에 **11/17쯤 받아 둔 베이스 이미지**를 그대로 써서 그 뒤 보안 패치가 빠졌다, ② web의 **nginx 1.27**이 오래된 버전이다.
+- **결정 (11/23): 이번 단계에서는 기록만 한다** (배포를 막지 않음). 줄이려면 스크립트에 `--pull` 추가 → 새 커밋(새 태그)으로 다시 push, nginx 버전 올리기는 Dockerfile 변경이라 따로 정한다.
 - `iot-simulator`는 서비스가 아니라 **verify Job**(확인할 때만 4분)이다. 줄이려면 step2.3처럼 `python:3.12-slim` · 멀티 스테이지로 바꾸면 되지만, Dockerfile은 이번 단계에서 바꾸지 않는다.
 - 콘솔: **ECR → 리포지토리 → iot-simulator → 이미지 태그 → 취약성** 에서 같은 목록이 보인다 (화면 그림).
 
@@ -325,7 +343,7 @@ HIGH	CVE-2026-xxxxx	...
 | 항목 | 요금 |
 | --- | --- |
 | push (ECR로 들어오는 전송) | 없음 |
-| 저장 | ECR 압축 크기 합계 × GB당 월 약 0.1달러 (4장 SIZE 열의 합. 1GB 미만이면 월 0.1달러 미만) |
+| 저장 | ECR 압축 크기 합계 × GB당 월 약 0.1달러. 11/23 합계 약 **485 MB** → 월 약 0.05달러 |
 | 기본 스캔 | 없음 |
 | WSL에서 pull (6장) | 인터넷으로 나가는 전송 요금. 이미지 하나 크기만큼이라 매우 작다 |
 
@@ -357,11 +375,11 @@ HIGH	CVE-2026-xxxxx	...
 | 태그 | **Git 커밋 앞 7자리**, 빌드 재료에 변경이 있으면 멈춤 | 2장 |
 | 로그인 | `Login Succeeded` (12시간 토큰) | 3장 |
 | push | 이미지 **4개**, 같은 태그 | 4장 |
-| 이미지 하나 = manifest 하나 | `index` · `manifest.list` 아님 | 5.1 |
+| 이미지 하나 = manifest 하나 | `vnd.oci.image.manifest.v1+json` (`index` · `manifest.list` 아님) | 5.1 |
 | 아키텍처 · 사용자 · 라벨 | **`linux/amd64`**, `10001`(web `101`), `rev` = HEAD | 5.2 |
-| 같은 태그 다시 push | **거절** (`already exists` · `immutable`), digest 전 = 후 | 6장 |
+| 같은 태그 다시 push | **거절** (`error from registry: ... already exists ... tag is immutable`), digest 전 = 후 | 6장 |
 | WSL pull | ECR 이미지로 되돌아옴 (`test` 라벨 없음) | 6장 |
-| 스캔 | 4개 `COMPLETE`, CRITICAL · HIGH 목록 기록 | 7장 |
+| 스캔 | 4개 `COMPLETE`, CRITICAL 1 · 1 · 7 · 30 → **기록만** | 7장 |
 
 ### 상태 (시작 → 끝)
 
@@ -372,15 +390,18 @@ HIGH	CVE-2026-xxxxx	...
 | 클러스터 | 3노드 (정지) | 변화 없음 |
 | 시간당 요금 | 없음 | 없음 (저장 용량만큼) |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과 (11/23)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 · 태그(커밋) | |
-| 빌드 · push 걸린 시간 | |
-| 이미지별 크기(MB) | |
-| 5.1 manifest 종류 | |
-| 6장 거절 메시지 | |
-| 스캔 CRITICAL / HIGH (이미지별) | |
+| 실행 날짜 · 태그(커밋) | 2026-11-23 · **`eeb9afa`** |
+| 빌드 · push 걸린 시간 | 약 3분 (push 시각 12:02:17 ~ 12:05:16) |
+| 이미지별 크기(MB) | sensor-worker 35.6 · dashboard-api 46.9 · web 5.3 · simulator 397.1 (합계 약 485) |
+| 5.1 manifest 종류 | 4개 모두 `application/vnd.oci.image.manifest.v1+json` |
+| 5.2 아키텍처 · 사용자 · 라벨 | 4개 모두 `linux/amd64`, 10001 (web 101), `rev` = HEAD `eeb9afa2a80b...` |
+| 6장 거절 메시지 | `error from registry: The image tag 'eeb9afa' already exists in the 'iot-web' repository and cannot be overwritten because the tag is immutable.` digest 전 = 후 `ae451dc0...` |
+| 6장 WSL pull | `test` 라벨 비어 있음 (ECR 이미지로 돌아옴) |
+| 스캔 CRITICAL / HIGH | sensor-worker 1 / 13 · dashboard-api 1 / 13 · web 7 / 24 · simulator 30 / 254 → **기록만** |
+| 예상과 다른 점 | OCI manifest, 거절 문구, 스캔 개수 (위 각 장에 반영) |
 
 다음 단계: **4.0.3 EC2 클러스터 → ECR pull** (노드 IAM 역할 + `ecr-credential-provider`, 테스트 Pod로 pull 확인, Pod에서 노드 역할에 닿지 않는지 3.11 재확인).
