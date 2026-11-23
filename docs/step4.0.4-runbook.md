@@ -14,7 +14,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 8. 문제 해결에서 같은 증상을 찾는다.
 - **클러스터를 켠다** (EC2 시간당 요금). 끝나면 6장에서 `stop-step.sh`로 정지한다.
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** 스크립트는 정적 검사(shellcheck)와 태그 읽기만 확인했고, chart 렌더링 · upgrade는 작업 환경에 Helm이 없어 확인하지 못했다. 그래서 **2장에서 cp의 Helm으로 먼저 렌더링 · dry-run** 한 뒤 3장에서 바꾼다. 실제 결과는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> **이 문서의 출력은 11/23 실제 실행 결과다** (화면 그림과 같다). 결과는 9장 끝 표에 모았다.<br />
 > 계정 ID(`111122223333`) · Pod 이름 · REVISION 번호 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.** 노드 공인 IP는 보여도 된다.
 
@@ -132,10 +132,10 @@ registry를 빠뜨리면 멈추는지:
 ssh cp 'helm template iot k8s/charts/iot-app -n iot 2>&1 | grep -E "^Error|registry"'
 ```
 
-**이렇게 보이면 성공** — **`Error`** 줄에 **`image.registry가 비어 있다`**:
+**이렇게 보이면 성공** — **`Error`** 줄에 **`image.registry가 비어 있다`**. 실제(11/23):
 
 ```txt
-Error: execution error at (iot-app/templates/dashboard-api.yaml:...): image.registry가 비어 있다: bash infra/step4/deploy/helm-upgrade.sh 로 배포한다 (ECR 주소는 계정 ID라 chart 밖)
+Error: execution error at (iot-app/templates/web.yaml:28:20): image.registry가 비어 있다: bash infra/step4/deploy/helm-upgrade.sh 로 배포한다 (ECR 주소는 계정 ID라 chart 밖)
 ```
 
 > Helm은 렌더링이 실패하면 끝에 `Use --debug flag to render out invalid YAML`을 붙인다 (어떤 실패든 붙는 안내). 그래서 마지막 줄만 보면 원인이 안 보인다 → `Error` 줄을 골라 본다.
@@ -146,7 +146,7 @@ API 서버까지 보내 보는 dry-run (저장하지 않는다):
 ssh cp "helm upgrade iot k8s/charts/iot-app -n iot --set image.registry=$REG --force-conflicts --dry-run=server 2>&1 | grep -E '^(Release|STATUS|REVISION|Error)'"
 ```
 
-**이렇게 보이면 성공** — **`STATUS: pending-upgrade`**, **`Error` 없음**:
+**이렇게 보이면 성공** — **`STATUS: pending-upgrade`**, **`Error` 없음**. 실제(11/23):
 
 ```txt
 Release "iot" has been upgraded. Happy Helming!
@@ -171,7 +171,7 @@ echo "probe-loop 끝날 때까지 기다림..."; wait $P
 sed -n '/== probe-loop 결과/,$p' /tmp/probe-ecr-upgrade.log
 ```
 
-**이렇게 보이면 성공** — 이미지 4개 **있음**, lint **`0 chart(s) failed`**, **`STATUS: deployed`**, Deployment 3개 **READY 2 · ECR 이미지**, probe-loop **실패 0**:
+**이렇게 보이면 성공** — 이미지 4개 **있음**, lint **`0 chart(s) failed`**, **`STATUS: deployed`**, Deployment 3개 **READY 2 · ECR 이미지**, probe-loop **실패 0**. 실제(11/23):
 
 ```txt
 레지스트리 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com · 앱 태그 eeb9afa · verify 태그 eeb9afa
@@ -196,14 +196,15 @@ dashboard-api   2       111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-da
 sensor-worker   2       111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
 web             2       111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
 REVISION   UPDATED   STATUS       CHART           APP VERSION   DESCRIPTION
-5          ...       superseded   iot-app-0.1.0   step2.4       Rollback to 2
-6          ...       deployed     iot-app-0.1.0   step2.4       Upgrade complete
+5          Sun Nov 22 14:04:49 2026   superseded   iot-app-0.1.0   step2.4   Rollback to 2
+6          Mon Nov 23 05:10:43 2026   deployed     iot-app-0.1.0   step2.4   Upgrade complete
 probe-loop 끝날 때까지 기다림...
 == probe-loop 결과 (ecr-upgrade) ==
-시간      ..:..:.. ~ ..:..:..
-/api/sensors  요청 6xx · 실패 0
-/             요청 6xx · 실패 0
-합계          요청 1xxx · 실패 0
+주소      http://<worker1 공인 IP>:30080
+시간      14:10:32 ~ 14:14:32
+/api/sensors  요청 549 · 실패 0
+/             요청 549 · 실패 0
+합계          요청 1098 · 실패 0
 ```
 
 | 보이는 것 | 뜻 |
@@ -212,6 +213,7 @@ probe-loop 끝날 때까지 기다림...
 | READY **2** · 이미지 `…dkr.ecr…:eeb9afa` | 새 Pod가 ECR에서 이미지를 받아 Ready가 됐다 (4.0.3이 없으면 여기서 `ImagePullBackOff`, 옛 Pod가 그대로 남아 서비스는 계속된다) |
 | `APP VERSION step2.4` | `Chart.yaml`의 `appVersion` 표시일 뿐 (이미지와 상관없음). 4.0.5에서 chart를 옮길 때 정리한다 |
 | REVISION +1 `Upgrade complete` | 되돌릴 때는 바로 앞 번호로 `helm rollback` (8장) |
+| history 시각 (`05:10:43`) | Helm은 UTC로 적는다 → 한국 시각 14:10:43, probe-loop 시간(14:10:32 ~ 14:14:32) 안이다 |
 
 ---
 
@@ -224,21 +226,21 @@ ssh cp 'APPS="app.kubernetes.io/name in (dashboard-api,sensor-worker,web)"
         echo "ECR에서 받은 이벤트: $(kubectl get events -n iot --field-selector reason=Pulled -o custom-columns=M:.message --no-headers | grep -c dkr.ecr)"'
 ```
 
-**이렇게 보이면 성공** — Pod **6개** 모두 `true` · **ECR 이미지**, worker1 · worker2에 나뉨, Docker Hub **0**, ECR 이벤트 **6 안팎**:
+**이렇게 보이면 성공** — Pod **6개** 모두 `true` · **ECR 이미지**, worker1 · worker2에 나뉨, Docker Hub **0**, ECR 이벤트 **12 안팎**. 실제(11/23):
 
 ```txt
 POD                             NODE      READY   IMAGE
-dashboard-api-xxxxxxxxxx-aaaaa  worker1   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-dashboard-api:eeb9afa
-dashboard-api-xxxxxxxxxx-bbbbb  worker2   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-dashboard-api:eeb9afa
-sensor-worker-xxxxxxxxxx-aaaaa  worker1   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
-sensor-worker-xxxxxxxxxx-bbbbb  worker2   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
-web-xxxxxxxxxx-aaaaa            worker1   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
-web-xxxxxxxxxx-bbbbb            worker2   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
+dashboard-api-56cd54686d-fr8zx   worker1   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-dashboard-api:eeb9afa
+dashboard-api-56cd54686d-pqq4v   worker2   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-dashboard-api:eeb9afa
+sensor-worker-7b7c868c84-7rpfg   worker2   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
+sensor-worker-7b7c868c84-xqlwl   worker1   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
+web-5cc45b6b8c-ttnzc             worker1   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
+web-5cc45b6b8c-x2ww5             worker2   true    111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
 Docker Hub 이미지 앱 Pod: 0
-ECR에서 받은 이벤트: 6
+ECR에서 받은 이벤트: 12
 ```
 
-- `ECR에서 받은 이벤트`는 Pod 이벤트(1시간 보관)의 `Pulled` 중 ECR 주소를 센다. 노드에 이미 있던 이미지(4.0.3 테스트로 받은 `iot-web`)는 `already present`로 나와 빠질 수 있다 → **4 ~ 6이면 된다**.
+- `ECR에서 받은 이벤트`는 Pod 이벤트(1시간 보관)의 `Pulled` 중 ECR 주소를 센다. Pod 6개 × (init container + 앱 컨테이너) = **12** (2장 diff가 12줄인 것과 같은 이유). 노드에 이미 있던 이미지는 `already present`로 나와 빠질 수 있다 → **8 ~ 12면 된다**.
 - 앱 Pod만 센다 (3.x의 끝난 verify Pod는 Docker Hub 이미지라 빼야 한다).
 - 노드가 나뉜 것은 3.10 topologySpread 그대로다 (chart 값은 바뀌지 않았다).
 
@@ -254,23 +256,30 @@ ECR에서 받은 이벤트: 6
 bash infra/step4/deploy/verify-job.sh
 ```
 
-**이렇게 보이면 성공** — **`16개 중 16개 통과`**, Job **`Complete`**, verify 이미지 **ECR `iot-simulator:eeb9afa`**:
+**이렇게 보이면 성공** — **`16개 중 16개 통과`**, Job **`Complete`**, verify 이미지 **ECR `iot-simulator:eeb9afa`**. 실제(11/23):
 
 ```txt
 simulator 꺼짐
-job.batch/verify-xxxxx
+job.batch/verify-8x6vg
+결과 파일: /results/verify-20261123T051559Z.log (노드 worker2, uid 10001)
 결과: 16개 중 16개 통과
--rw-r--r-- 1 10001 10001 2767 ... verify-....log
+-rw-r--r--. 1 10001 10001 2767 Nov 19 15:48 verify-20261119T154446Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 19 15:54 verify-20261119T155054Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 22 11:54 verify-20261122T115137Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 22 14:09 verify-20261122T140628Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 23 05:19 verify-20261123T051559Z.log
 NAME           STATUS
-verify-xxxxx   Complete
+verify-8x6vg   <none>
 POD                  NODE      IMAGE
-verify-xxxxx-yyyyy   worker2   111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa
+verify-8x6vg-9qb8s   worker2   111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa
 ```
 
 | 확인 | 뜻 |
 | --- | --- |
 | 16/16 | 수집 → 판정 → 저장 → 알림 → 조회 흐름이 **ECR 이미지로도 3.x와 같다** (같은 코드 · 같은 시나리오) |
 | verify 이미지 ECR | 확인 도구까지 ECR → **EKS(운영)에서도 같은 이미지로 같은 검증**을 할 수 있다 |
+
+> 실제 실행 때 STATUS가 `<none>`이었다: 로그가 끝나자마자 상태를 읽어 Job이 `Complete`로 바뀌기 직전이었다 (결과는 16/16). 커밋 `18be2d5`부터 스크립트가 `kubectl wait --for=condition=Complete`(최대 60초) 뒤에 상태를 보여 주므로 지금 받으면 **`Complete`**로 나온다.
 
 ---
 
@@ -345,11 +354,11 @@ ssh cp 'helm history iot -n iot | tail -n 3; helm rollback iot -n iot --wait --t
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 2장 diff 줄 수 · dry-run | |
-| 3장 REVISION · 걸린 시간 | |
-| 3장 probe-loop 요청 · 실패 | |
-| 4장 Pod 이미지 · Docker Hub 수 | |
-| 5장 verify | |
+| 실행 날짜 | 2026-11-23 (KST 14시대) |
+| 2장 diff 줄 수 · dry-run | `image:` 줄 **12개**만 (전 6 · 후 6), registry 없으면 `web.yaml:28:20`에서 멈춤, dry-run `pending-upgrade` · Error 없음 |
+| 3장 REVISION · 걸린 시간 | 5 → **6** `Upgrade complete` (14:10:43), probe-loop 4분 안에 끝 |
+| 3장 probe-loop 요청 · 실패 | 1098건 (`/api/sensors` 549 · `/` 549) · **실패 0** |
+| 4장 Pod 이미지 · Docker Hub 수 | 6개 모두 ECR `eeb9afa` (worker1 3 · worker2 3), Docker Hub **0**, ECR Pulled 이벤트 12 |
+| 5장 verify | **16/16**, `iot-simulator:eeb9afa` (ECR) · worker2 |
 
 다음 단계: **4.0.5 chart를 `iot-manifests`로 이동 · EKS 넘길 준비** (`iot-manifests` 예전 뼈대 정리, chart 옮기기, 새 위치에서 설치해도 변화 0, `values-eks.yaml`을 같은 ECR 주소 · 태그로).
