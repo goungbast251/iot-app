@@ -65,7 +65,7 @@ WSL에서 이미지 4개를 **`linux/amd64`로 빌드**해 4.0.1에서 만든 EC
 | 항목 | step2 ~ 3 (`docker/push.sh`) | step4 (`infra/step4/ecr/push-images.sh`) |
 | --- | --- | --- |
 | 레지스트리 | Docker Hub `goungbast251` (공개) | **ECR** (비공개, IAM으로 로그인) |
-| 이미지 | 5개 (`iot-local` 포함) | **4개** (앱 3 + verify. `iot-local`은 로컬 대체물이라 뺌) |
+| 이미지 | 5개 (`iot-local` 포함) | **4개** (앱 3 + verify. `iot-local`은 로컬 대체물이라 제외) |
 | 태그 | `<단계>` · `<단계>-<커밋>` 2개 | **`<커밋 앞 7자리>` 1개** |
 | 같은 태그 다시 올리기 | 덮어씀 | **거절** (4.0.1 `IMMUTABLE`) → 스크립트는 있으면 건너뜀 |
 | 빌드 기록(attestation) | 붙음 (`unknown/unknown` 줄이 보였다) | **안 붙임** (`--provenance=false`) → 태그 하나 = 이미지 하나 |
@@ -254,7 +254,7 @@ docker push "$IMG"
 echo "후  $(aws ecr describe-images --repository-name iot-web --image-ids imageTag="$TAG" --query 'imageDetails[0].imageDigest' --output text)"
 ```
 
-**이렇게 보이면 성공** — push가 **`tag invalid`** · **`already exists`** · **`immutable`**로 거절되고, ECR digest가 **전 = 후**:
+**이렇게 보이면 성공** — push가 **`tag invalid`** · **`already exists`** · **`immutable`** 으로 거절되고, ECR digest가 **전 = 후**:
 
 ```txt
 전  sha256:3b4c5d6e7f80...
@@ -314,8 +314,8 @@ HIGH	CVE-2026-xxxxx	...
 | `iot-web` | `nginxinc/nginx-unprivileged:1.27-alpine-slim` | 적음 |
 | `iot-simulator` | `python:3.12` (Debian 전체) | **가장 많음** — 빌드 도구 · 라이브러리가 모두 들어 있다 |
 
-- **기본 스캔은 운영체제 패키지의 알려진 취약점(CVE)**을 찾는다. 이번 단계에서는 **기록만** 한다 (배포를 막지 않음).
-- `iot-simulator`는 서비스가 아니라 **verify Job(확인할 때만 4분)**이다. 줄이려면 step2.3처럼 `python:3.12-slim` · 멀티 스테이지로 바꾸면 되지만, Dockerfile은 이번 단계에서 바꾸지 않는다.
+- 기본 스캔은 **운영체제 패키지의 알려진 취약점(CVE)**을 찾는다. 이번 단계에서는 **기록만** 한다 (배포를 막지 않음).
+- `iot-simulator`는 서비스가 아니라 **verify Job**(확인할 때만 4분)이다. 줄이려면 step2.3처럼 `python:3.12-slim` · 멀티 스테이지로 바꾸면 되지만, Dockerfile은 이번 단계에서 바꾸지 않는다.
 - 콘솔: **ECR → 리포지토리 → iot-simulator → 이미지 태그 → 취약성** 에서 같은 목록이 보인다 (화면 그림).
 
 ---
