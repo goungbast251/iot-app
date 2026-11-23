@@ -42,7 +42,7 @@ WSL에서 이미지 4개를 **`linux/amd64`로 빌드**해 4.0.1에서 만든 EC
 | AWS CLI 관리자 자격 | `aws sts get-caller-identity --query Arn --output text` | 3.0에서 EC2를 만든 그 사용자 ARN |
 | 로컬 설정이 꺼져 있는지 | `echo "${AWS_ENDPOINT_URL:-비어 있음}"` | **`비어 있음`** |
 | Docker Engine | `docker info --format '{{.ServerVersion}}'` | 버전 숫자 (안 나오면 `sudo service docker start`) |
-| 4.0.1 리포지토리 | `aws ecr describe-repositories --query 'repositories[].repositoryName' --output text` | **`iot-` 이름 4개** |
+| 4.0.1 리포지토리 | `aws ecr describe-repositories --query 'repositories[].repositoryName' --output text \| tr '\t' '\n' \| sort` | **4줄**: `iot-dashboard-api` · `iot-sensor-worker` · `iot-simulator` · `iot-web` |
 | 최신 코드 | `cd ~/iot-cloud/iot-app && git pull && ls infra/step4/ecr` | `create-repos.sh  delete-repos.sh  env.sh  lifecycle-policy.json  push-images.sh` |
 | 빌드 재료가 커밋과 같은지 | `git status --short -- services simulator schema .dockerignore` | **아무것도 안 나옴** (2장) |
 
