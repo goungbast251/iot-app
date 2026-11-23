@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034  # 변수는 이 파일을 source 하는 스크립트가 쓴다
-# step4.0.1 ECR 스크립트(create · delete-repos.sh)가 함께 읽는 설정
+# step4.0.x ECR 스크립트(create · delete-repos.sh · push-images.sh)가 함께 읽는 설정
 #   직접 실행하지 않는다. 각 스크립트가 source 로 읽는다
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
