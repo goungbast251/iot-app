@@ -5,7 +5,7 @@
 | 이번에 하는 것 | 결과 |
 | --- | --- |
 | chart 값 바꾸기 (커밋됨) | `image.tag` · `verify.tag` = **`eeb9afa`**, `image.registry`는 **chart 밖** (계정 ID → 스크립트가 넣음) |
-| 렌더링으로 먼저 확인 | 바뀌는 줄은 **이미지 3줄뿐**, registry가 없으면 렌더링이 **멈춘다** |
+| 렌더링으로 먼저 확인 | 바뀌는 줄은 **`image:` 줄뿐** (앱 3개 × init · 앱 컨테이너), registry가 없으면 렌더링이 **멈춘다** |
 | `helm-upgrade.sh` (probe-loop와 함께) | 앱 3개 롤링, **probe-loop 실패 0**, release REVISION +1 |
 | 모든 Pod가 ECR 이미지 | Pod 6개 이미지 `…dkr.ecr…/iot-*:eeb9afa`, `Pulled` 이벤트 6개 |
 | `verify-job.sh` | **16/16**, verify 이미지도 ECR |
@@ -102,30 +102,43 @@ ssh cp 'rm -rf ~/k8s/charts' && scp -rq deploy/charts cp:k8s/
 ssh cp "diff <(helm get manifest iot -n iot) <(helm template iot k8s/charts/iot-app -n iot --set image.registry=$REG) | grep '^[<>]'"
 ```
 
-**이렇게 보이면 성공** — 바뀌는 줄은 **이미지 3줄뿐** (`<` 지금 release, `>` 새 chart):
+**이렇게 보이면 성공** — 바뀌는 줄은 **`image:` 줄 12개뿐** (`<` 지금 release 6, `>` 새 chart 6). 실제(11/23):
 
 ```txt
 <           image: goungbast251/iot-dashboard-api:step2.4
-<           image: goungbast251/iot-sensor-worker:step2.4
-<           image: goungbast251/iot-web:step2.4
 >           image: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-dashboard-api:eeb9afa
+<           image: goungbast251/iot-dashboard-api:step2.4
+>           image: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-dashboard-api:eeb9afa
+<           image: goungbast251/iot-sensor-worker:step2.4
 >           image: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
+<           image: goungbast251/iot-sensor-worker:step2.4
+>           image: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
+<           image: goungbast251/iot-web:step2.4
+>           image: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
+<           image: goungbast251/iot-web:step2.4
 >           image: 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
 ```
 
-> 줄 순서는 diff가 묶는 방식에 따라 `<` `>`가 번갈아 나올 수 있다. **`image:` 줄 6개(전 3 · 후 3) 말고 다른 줄이 없으면** 된다. 다른 줄이 보이면 3장으로 가지 말고 멈춘다.
+| 앱 | 이미지를 쓰는 곳 (2곳) |
+| --- | --- |
+| dashboard-api · sensor-worker | init container `check-dynamodb` (3.6, DynamoDB 확인) + 앱 컨테이너 |
+| web | init container `render-nginx-conf` (nginx 설정 만들기) + 앱 컨테이너 |
+
+> 앱마다 **init container도 같은 이미지**를 쓰므로 `image:`가 2번씩 바뀐다. **`image:` 줄 말고 다른 줄이 없으면** 된다. 다른 줄이 보이면 3장으로 가지 말고 멈춘다.
 
 registry를 빠뜨리면 멈추는지:
 
 ```bash
-ssh cp 'helm template iot k8s/charts/iot-app -n iot 2>&1 | tail -n 1'
+ssh cp 'helm template iot k8s/charts/iot-app -n iot 2>&1 | grep -E "^Error|registry"'
 ```
 
-**이렇게 보이면 성공** — **`image.registry가 비어 있다`**:
+**이렇게 보이면 성공** — **`Error`** 줄에 **`image.registry가 비어 있다`**:
 
 ```txt
 Error: execution error at (iot-app/templates/dashboard-api.yaml:...): image.registry가 비어 있다: bash infra/step4/deploy/helm-upgrade.sh 로 배포한다 (ECR 주소는 계정 ID라 chart 밖)
 ```
+
+> Helm은 렌더링이 실패하면 끝에 `Use --debug flag to render out invalid YAML`을 붙인다 (어떤 실패든 붙는 안내). 그래서 마지막 줄만 보면 원인이 안 보인다 → `Error` 줄을 골라 본다.
 
 API 서버까지 보내 보는 dry-run (저장하지 않는다):
 
@@ -310,7 +323,7 @@ ssh cp 'helm history iot -n iot | tail -n 3; helm rollback iot -n iot --wait --t
 | 확인 | 결과 | 장 |
 | --- | --- | --- |
 | 바뀌는 값 | `image.tag` · `verify.tag` = `eeb9afa`, registry는 chart 밖 (`required`) | 1장 |
-| 렌더링 diff | **이미지 3줄만** 바뀜, registry 없으면 렌더링 멈춤, dry-run `Error` 없음 | 2장 |
+| 렌더링 diff | **`image:` 줄만** 바뀜 (전 6 · 후 6), registry 없으면 렌더링 멈춤, dry-run `Error` 없음 | 2장 |
 | upgrade | `STATUS: deployed`, Deployment 3개 READY 2 · ECR 이미지 | 3장 |
 | 무중단 | probe-loop **실패 0** | 3장 |
 | Pod | 6개 모두 ECR `eeb9afa`, Docker Hub 0 | 4장 |
