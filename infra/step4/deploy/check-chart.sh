@@ -36,10 +36,13 @@ ssh cp "echo \"lint EC2 값  \$(helm lint $CHART_REMOTE | tail -n 1)\"
         echo \"lint EKS 값  \$(helm lint $CHART_REMOTE -f $CHART_REMOTE/values-eks.yaml | tail -n 1)\""
 
 say "3/4 지금 release ↔ 새 chart (옮기기만 했으면 0줄)"
+#   빈 줄은 YAML 내용이 아니다 → 빼고 비교한다 (Helm이 release에 저장한 manifest에는 문서 사이 빈 줄이 남기도 한다)
 # shellcheck disable=SC2029
-ssh cp "diff <(helm get manifest $RELEASE -n $NAMESPACE) <(helm template $RELEASE $CHART_REMOTE -n $NAMESPACE) > /tmp/chart-diff.txt
+ssh cp "nb() { grep -v '^[[:space:]]*\$'; }
+        diff <(helm get manifest $RELEASE -n $NAMESPACE | nb) <(helm template $RELEASE $CHART_REMOTE -n $NAMESPACE | nb) > /tmp/chart-diff.txt
+        b=\$(diff <(helm get manifest $RELEASE -n $NAMESPACE) <(helm template $RELEASE $CHART_REMOTE -n $NAMESPACE) | grep -c '^[<>][[:space:]]*\$' || true)
         n=\$(grep -c '^[<>]' /tmp/chart-diff.txt || true)
-        echo \"차이 \$n줄\"; grep '^[<>]' /tmp/chart-diff.txt | head -n 20"
+        echo \"차이 \$n줄 (빈 줄 \$b줄은 빼고 비교)\"; grep '^[<>]' /tmp/chart-diff.txt | head -n 20"
 
 say "4/4 EC2 값 ↔ EKS 값 렌더링"
 # shellcheck disable=SC2029

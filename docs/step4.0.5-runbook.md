@@ -141,7 +141,7 @@ lint EC2 값  1 chart(s) linted, 0 chart(s) failed
 lint EKS 값  1 chart(s) linted, 0 chart(s) failed
 
 == 3/4 지금 release ↔ 새 chart (옮기기만 했으면 0줄)
-차이 0줄
+차이 0줄 (빈 줄 2줄은 빼고 비교)
 
 == 4/4 EC2 값 ↔ EKS 값 렌더링
              EC2   EKS
@@ -159,7 +159,8 @@ Deployment   3     3
 | --- | --- |
 | `image.registry` **같음** | Git에 적은 ECR 주소가 지금 로그인한 계정의 ECR이다 (다른 계정으로 배포하면 여기서 멈춘다) |
 | `image.tag` = `appVersion` | `helm history`의 APP VERSION이 실제 이미지 태그와 같다 |
-| **`차이 0줄`** | 지금 돌고 있는 release(REVISION 6, 4.0.4 chart + `--set`)와 옮긴 chart의 렌더링이 **한 글자도 다르지 않다** → 3장 upgrade는 클러스터를 바꾸지 않는다 |
+| **`차이 0줄`** | 지금 돌고 있는 release(REVISION 6, 4.0.4 chart + `--set`)와 옮긴 chart의 렌더링이 **내용이 같다** → 3장 upgrade는 클러스터를 바꾸지 않는다 |
+| `빈 줄 2줄은 빼고 비교` | Helm이 release에 저장한 manifest(`helm get manifest`)에는 문서 사이 빈 줄이 2개 더 있다. 빈 줄은 YAML 내용이 아니므로 빼고 비교한다 (처음 실행 때 이 2줄이 `차이 2줄 <`로 보였다) |
 | image 3 = 3, **이미지가 같다** | EKS에도 EC2에서 검증한 그 이미지(`eeb9afa`)가 간다 |
 | secretRef **4 → 0** | EC2는 dashboard-api · sensor-worker의 init container · 앱 컨테이너 4곳이 Secret 키를 쓴다. EKS는 Pod Identity라 0 |
 | gateway **3 → 0** | EnvoyProxy · Gateway · HTTPRoute (3.8 입구)는 EC2에서만. EKS 입구는 EKS 단계에서 정한다 |
