@@ -189,7 +189,7 @@ bash infra/step4/eks/endpoint-check.sh
 
 ## 4. 지금 데이터 기록 (`data-check.sh save`)
 
-바꾸기 전 상태를 `~/.iot-step4/data-전.txt` 에 적는다. EBS 안의 결과 파일은 PVC를 **읽기 전용**으로 붙인 Pod(`data-check-results`)로 읽고 지운다.
+바꾸기 전 상태를 `~/.iot-step4/data-전.txt` 에 적는다. EBS 안의 결과 파일은 verify Job과 **같은 사용자(uid 10001)** 로 PVC를 붙인 Pod(`data-check-results`)로 **읽기만** 하고 지운다.
 
 ```bash
 bash infra/step4/eks/data-check.sh save 전
@@ -207,7 +207,7 @@ dynamodb iot_alert_history  건수 ..    지문 xxxxxxxxxxxx
 == 2/3 EBS (PVC verify-results)
 ebs      verify-results vol-0b7699bb0e6d49d14 · 1Gi · 가용 영역 ap-northeast-2b
 
-== 3/3 결과 파일 (PVC를 읽기 전용으로 붙인 Pod data-check-results)
+== 3/3 결과 파일 (verify와 같은 uid 10001로 PVC를 붙인 Pod data-check-results, 읽기만)
   EBS가 붙을 노드를 기다린다 (그 가용 영역에 노드가 없으면 Auto Mode가 만든다, 1 ~ 3분)
 파일     verify-20261124T042435Z.log             977 바이트 지문 xxxxxxxxxxxx
 파일     verify-20261124T......Z.log            .... 바이트 지문 xxxxxxxxxxxx
@@ -490,6 +490,7 @@ NAT 게이트웨이         2개
 | 4장 `PVC verify-results 가 아직 Bound가 아니다` | 4.3 verify를 안 돌렸다 | 4.3 6장 `verify-eks.sh` |
 | 4장 `PVC를 쓰는 Pod가 있다` | verify Job이 도는 중 (EBS는 한 노드에만 붙는다, RWO) | verify가 끝난 뒤 다시 |
 | 4장 3/3에서 오래 멈춤 (5분 뒤 timed out) | EBS 가용 영역(2b)에 노드가 안 생긴다 | `kubectl --context iot-eks describe pod -n iot data-check-results` 의 Events, `kubectl --context iot-eks get nodeclaims` |
+| 4장 3/3 `sh: line 1: cd: /results: Permission denied` · `exit code 1` | (11/24 첫 실행) 결과 파일 Pod가 PVC를 **읽기 전용**으로 붙였다. 노드 OS(Bottlerocket)는 **SELinux**를 쓰고, 볼륨에는 마지막에 붙은 verify Pod의 라벨이 남아 있다. 읽기 전용이면 새 Pod 라벨로 바꿔 붙이지 못해 root여도 막힌다 (`ls -l` 의 권한 끝 `.` 이 SELinux 라벨 표시) | `git pull` 후 다시 (verify Job과 같은 uid 10001 · fsGroup 10001로, 쓰기 가능하게 붙이고 읽기만 한다) |
 | 4장 3/3 `Multi-Attach error` | 이전 Pod가 아직 EBS를 놓지 않았다 | 1 ~ 2분 뒤 다시 |
 | 5장 `rollout status` `timed out` | 새 Pod가 Ready가 안 된다 | `kubectl --context iot-eks get pods -n iot`, 4.3 10장의 Pod 줄들 |
 | 5장 · 6장 비교에서 DynamoDB `다름` | 그 사이 데이터가 들어왔다 (simulator · verify가 켜져 있었다 · EC2 sensor-worker가 켜져 있었다) | 0장 확인 후 4장부터 다시 |

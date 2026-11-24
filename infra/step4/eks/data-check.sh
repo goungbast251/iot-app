@@ -7,7 +7,10 @@
 #     EBS       PVC verify-results 의 볼륨 ID · 가용 영역                  ← 노드가 바뀌어도 같은 디스크인지
 #     결과 파일 PVC 안의 verify-*.log 이름 · 크기 · 지문                    ← 디스크 안의 내용
 #   참고로만 적는 것 (# 줄, 비교하지 않는다): 시각 · 노드 · Pod 이름 (바뀌는 것이 정상)
-#   결과 파일은 PVC를 읽기 전용으로 붙인 Pod(data-check-results)로 읽고 지운다
+#   결과 파일은 verify Job과 같은 사용자(uid 10001 · fsGroup 10001)로 PVC를 붙인 Pod(data-check-results)로 읽고 지운다
+#     읽기 전용(readOnly)으로 붙이면 안 된다: 노드(Bottlerocket)는 SELinux를 쓰고, 볼륨은 마지막에 붙은 Pod의
+#     라벨이 붙어 있다. 읽기 전용이면 새 Pod 라벨로 바꿔 붙이지 못해 root도 cd /results 가 Permission denied
+#     → 쓰기 가능하게 붙이고(라벨을 바꿔 붙인다) 명령은 읽기만 한다 (ls · wc · sha256sum)
 #     → verify Job이 도는 중이면 멈춘다 (EBS는 한 노드에만 붙는다, RWO)
 # 실행: bash infra/step4/eks/data-check.sh save 전
 #       bash infra/step4/eks/data-check.sh compare 전 Pod교체후
@@ -40,7 +43,7 @@ save() {
   k get pv "$pv" -o jsonpath="ebs      $PVC_NAME "'{.spec.csi.volumeHandle} · {.spec.capacity.storage} · 가용 영역 {.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}{"\n"}' \
     | tee -a "$out.tmp"
 
-  say "3/3 결과 파일 (PVC를 읽기 전용으로 붙인 Pod $READER)"
+  say "3/3 결과 파일 (verify와 같은 uid 10001로 PVC를 붙인 Pod $READER, 읽기만)"
   using=$(k get pods -n "$NS" -o json | python3 -c 'import json,sys; print(" ".join(p["metadata"]["name"] for p in json.load(sys.stdin)["items"] if p["status"].get("phase") in ("Pending","Running") and any((v.get("persistentVolumeClaim") or {}).get("claimName")==sys.argv[1] for v in p["spec"].get("volumes",[]))))' "$PVC_NAME")
   [ -z "$using" ] || { echo "PVC를 쓰는 Pod가 있다 ($using) → verify가 끝난 뒤 다시" >&2; exit 1; }
   cleanup; k wait --for=delete pod -n "$NS" "$READER" --timeout=60s > /dev/null 2>&1 || true
@@ -51,17 +54,26 @@ metadata: {name: $READER, namespace: $NS, labels: {iot.step4/test: data-check}}
 spec:
   automountServiceAccountToken: false
   terminationGracePeriodSeconds: 5
+  securityContext:                       # verify Job과 같다 (chart verify-job.yaml)
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
   containers:
   - name: ls
     image: $AWS_CLI_IMAGE
     command: ["sh", "-c", "trap 'exit 0' TERM; sleep infinity & wait"]
-    volumeMounts: [{name: results, mountPath: /results, readOnly: true}]
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+    volumeMounts: [{name: results, mountPath: /results}]
     resources:
       requests: {cpu: 50m, memory: 64Mi}
       limits: {memory: 128Mi}
   volumes:
   - name: results
-    persistentVolumeClaim: {claimName: $PVC_NAME, readOnly: true}
+    persistentVolumeClaim: {claimName: $PVC_NAME}
 EOF
   echo "  EBS가 붙을 노드를 기다린다 (그 가용 영역에 노드가 없으면 Auto Mode가 만든다, 1 ~ 3분)"
   k wait --for=condition=Ready pod -n "$NS" "$READER" --timeout=5m > /dev/null
