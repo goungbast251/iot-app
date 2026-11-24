@@ -36,9 +36,21 @@ say "3/4 결과 (노드 · EBS 준비 1 ~ 3분 + 검증 10분 안팎)"
 for _ in $(seq 1 60); do        # Pod가 시작해 로그가 나올 때까지 (EBS가 처음 붙는 시간 포함)
   k logs -n "$NAMESPACE" "$JOB" --tail=1 > /dev/null 2>&1 && break; sleep 5
 done
-k logs -n "$NAMESPACE" -f "$JOB" --tail=-1 2>/dev/null | grep -E '^결과|FAIL|verify-.*\.log$|노드' || true
-k wait -n "$NAMESPACE" "$JOB" --for=condition=Complete --timeout=60s > /dev/null 2>&1 || true
+LOG=$(mktemp); trap 'rm -f "$LOG"' EXIT
+k logs -n "$NAMESPACE" -f "$JOB" --tail=-1 > "$LOG" 2>&1 || true
+grep -E '^결과|FAIL' "$LOG" || true
+for _ in $(seq 1 12); do        # Job 상태가 Complete / Failed 로 바뀔 때까지 (최대 1분)
+  st=$(k get -n "$NAMESPACE" "$JOB" -o jsonpath='{.status.conditions[?(@.status=="True")].type}' 2>/dev/null || true)
+  case " $st " in *" Complete "*|*" Failed "*) break ;; esac; sleep 5
+done
 k get -n "$NAMESPACE" "$JOB" -o custom-columns=NAME:.metadata.name,STATUS:.status.conditions[-1].type
+if ! grep -q '^결과: .*16개 중 16개 통과' "$LOG"; then
+  # 실패하면 걸러 내지 않고 그대로 보여 준다 (Traceback · 연결 실패 · /results 쓰기 실패도 보이게)
+  code=$(k get pods -n "$NAMESPACE" -l "batch.kubernetes.io/job-name=${JOB#job.batch/}" \
+           -o jsonpath='{.items[0].status.containerStatuses[0].state.terminated.exitCode}' 2>/dev/null || true)
+  echo "-- 로그 마지막 30줄 (종료 코드 ${code:-?}: 1 실패 · 2 연결 실패 · 3 /results에 못 씀) → 10장"
+  tail -n 30 "$LOG"
+fi
 
 say "4/4 결과 파일 PVC (ebs)"
 k get pvc -n "$NAMESPACE" verify-results

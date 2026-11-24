@@ -44,18 +44,21 @@ while :; do
   bad=0; out=""
   for tg in "${tgs[@]}"; do
     info=$(aws elbv2 describe-target-groups --target-group-arns "$tg" \
-             --query 'TargetGroups[0].[TargetGroupName,TargetType,Port,HealthCheckPath]' --output text)
+             --query 'TargetGroups[0].[TargetGroupName,TargetType,HealthCheckPath]' --output text)
     health=$(aws elbv2 describe-target-health --target-group-arn "$tg" \
-               --query 'TargetHealthDescriptions[].[Target.Id,TargetHealth.State]' --output text | tr '\t' ':' | tr '\n' ' ')
-    # shellcheck disable=SC2086  # info = 칸 4개를 printf 인자로 나눈다
-    out+=$(printf '  %-34s %-3s %-5s %-9s %s' $info "$health")$'\n'
-    grep -qvE '^( *[0-9.]+:healthy *)+$' <<< "${health:- }" && bad=1
+               --query 'TargetHealthDescriptions[].[Target.Id,Target.Port,TargetHealth.State]' --output text | tr '\t' ':' | tr '\n' ' ')
+    # Auto Mode는 대상 그룹 포트를 자리 표시용 1로 만들고, 실제 포트는 대상마다 둔다 → 대상 칸에 IP:포트
+    #   이름(k8s-iot-iot-...)으로는 앱을 알 수 없다 → 상태 확인 경로로 표시 (/healthz = dashboard-api, / = web)
+    read -r name type path <<< "$info"
+    case "$path" in /healthz) app=dashboard-api ;; /) app=web ;; *) app='?' ;; esac
+    out+=$(printf '  %-14s %-28s %-3s %-9s %s' "$app" "$name" "$type" "$path" "$health")$'\n'
+    grep -qvE '^( *[0-9.]+:[0-9]+:healthy *)+$' <<< "${health:- }" && bad=1
   done
   [ "$bad" = 0 ] && break
   (( $(date +%s) - T0 > 900 )) && { printf '%s' "$out"; echo "대상이 healthy가 되지 않았다 → 10장" >&2; exit 1; }
   sleep 15
 done
-echo "  이름                               유형 포트  상태확인  대상(Pod IP:상태)"
+echo "  앱             대상 그룹 이름               유형 상태확인  대상(Pod IP:포트:상태)"
 printf '%s' "$out"
 
 say "4/4 WSL → ALB ($(el))"

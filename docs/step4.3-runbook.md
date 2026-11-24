@@ -14,7 +14,7 @@ EC2에서 검증한 **같은 chart · 같은 이미지**를 EKS `iot-eks`에 `va
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 10. 문제 해결에서 같은 증상을 찾는다.
 - **이번 단계부터 ALB와 노드(2대 안팎)에 시간당 요금이 나간다** → 9장. **EC2 개발 클러스터는 정지 상태로 둔다** (`deploy.sh`가 켜져 있으면 멈춘다).
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** chart는 `helm template` · `helm lint`(v4.3.1)로, 스크립트는 정적 검사(shellcheck)와 가짜 aws · kubectl · helm(upgrade만 가짜, template은 실제)으로 흐름만 확인했다. 실제 결과는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> **2 ~ 5장 출력은 실제 결과다** (2026-11-24 첫 실행). 첫 verify는 `/healthz`가 ALB에서 web으로 가서 실패했다 → chart에 규칙 하나를 더했다 (2장 · 6장). **6장 · 9장 출력은 아직 실제 결과가 아니다** (다시 실행한 뒤 바꿔 넣는다).<br />
 > 계정 ID(`111122223333`) · ALB 이름 · IP · 노드 이름 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.** 내 공인 IP도 가린다 (ALB 허용 IP).
 
@@ -98,15 +98,15 @@ ls infra/step4/eks
 
 ## 2. chart에서 바뀐 것 (iot-manifests)
 
-iot-manifests 커밋 **`0e6c60a` step4.3: EKS 입구 ALB** 에서 바뀐 파일:
+iot-manifests 커밋 **`0e6c60a` step4.3: EKS 입구 ALB** · **`be6430e` ALB에서 /healthz → dashboard-api** 에서 바뀐 파일:
 
 | 파일 | 바뀐 것 |
 | --- | --- |
-| `templates/gateway.yaml` | `provider: envoy`(기본, EC2)면 지금과 같고, `alb`(EKS)면 EnvoyProxy 대신 **LoadBalancerConfiguration `iot-lb`** + **TargetGroupConfiguration 2개**. Gateway의 `parametersRef`가 그쪽을 가리킨다 |
+| `templates/gateway.yaml` | `provider: envoy`(기본, EC2)면 지금과 같고, `alb`(EKS)면 EnvoyProxy 대신 **LoadBalancerConfiguration `iot-lb`** + **TargetGroupConfiguration 2개**. Gateway의 `parametersRef`가 그쪽을 가리킨다. `alb`일 때만 HTTPRoute 맨 앞에 **`/healthz` 정확히 일치 → dashboard-api** 규칙 (6장) |
 | `templates/verify-job.yaml` | `DASHBOARD_API_URL` = `verify.apiUrl` (비면 `http://dashboard-api:8000`) |
 | `values.yaml` | `gateway.provider: envoy`, `gateway.alb.*`(이름 · 체계 · 허용 IP 빈 목록 · 상태 확인 경로), `verify.apiUrl: ""` |
 | `values-eks.yaml` | `gateway.enabled: true` · `provider: alb` · `className: eks` (4.0.5에서는 `enabled: false`) |
-| `Chart.yaml` | `version: 0.3.0` |
+| `Chart.yaml` | `version: 0.3.1` (0.3.0 → `/healthz` 규칙) |
 
 EKS 값으로 어떤 리소스가 나오는지 본다 (클러스터는 바꾸지 않는다):
 
@@ -192,9 +192,38 @@ spec:
     - name: http
       protocol: HTTP
       port: 80
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: iot
+  namespace: iot
+spec:
+  rules:
+    - matches:                 # alb일 때만 (verify 시작 확인. EC2에는 없다)
+        - path:
+            type: Exact
+            value: /healthz
+      backendRefs:
+        - name: dashboard-api
+          port: 8000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api
+      backendRefs:
+        - name: dashboard-api
+          port: 8000
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 8080
 ```
 
-> **EC2 렌더링은 한 글자도 바뀌지 않았다** (`helm template` 결과를 4.3 전과 비교해 차이 0줄). 새 설명은 렌더링에 나오지 않는 템플릿 주석(`{{/* */}}`)에만 적었다. 그래서 4.0.5의 `check-chart.sh` 3/4(지금 release ↔ 새 chart 0줄)도 그대로 통과한다. `check-chart.sh`는 EKS 값 렌더링에 검사용 허용 IP를 넣도록 고쳤다.
+> **EC2 렌더링은 한 글자도 바뀌지 않았다** (`helm template` 결과를 4.3 전과 비교해 차이 0줄). 새 설명은 렌더링에 나오지 않는 템플릿 주석(`{{/* */}}`)에만 적었고, `/healthz` 규칙도 `alb`일 때만 나온다. 그래서 4.0.5의 `check-chart.sh` 3/4(지금 release ↔ 새 chart 0줄)도 그대로 통과한다. `check-chart.sh`는 EKS 값 렌더링에 검사용 허용 IP를 넣도록 고쳤다.
 
 ---
 
@@ -215,7 +244,7 @@ ACTIVE    클러스터 iot-eks
 통과      4.2 클러스터 기본 설정 (check-cluster.sh)
 
 == 2/5 chart · 이미지
-chart     iot-manifests@xxxxxxx (-f values-eks.yaml)
+chart     iot-manifests@0e6c60a (-f values-eks.yaml)
 있음      iot-sensor-worker:eeb9afa
 있음      iot-dashboard-api:eeb9afa
 있음      iot-web:eeb9afa
@@ -223,14 +252,15 @@ chart     iot-manifests@xxxxxxx (-f values-eks.yaml)
 
 == 3/5 ALB 허용 IP (내 IP + NAT 2개)
 내 IP     203.0.113.10/32
-NAT       3.34.x.x/32 · 43.200.x.x/32 (verify Job이 클러스터 안에서 ALB로 나갈 때 쓰는 주소)
+NAT       15.165.x.x/32 · 43.200.x.x/32 (verify Job이 클러스터 안에서 ALB로 나갈 때 쓰는 주소)
 
 == 4/5 helm upgrade --install iot (3 ~ 10분: 노드가 생기고 Pod가 Ready가 될 때까지)
 Release "iot" does not exist. Installing it now.
 NAME: iot
+NAMESPACE: iot
 STATUS: deployed
 REVISION: 1
-deployed  (4m..s)
+deployed  (1m35s)
 
 == 5/5 결과
 NAME            READY   WANT   IMAGE
@@ -239,15 +269,18 @@ sensor-worker   2       2      111122223333.dkr.ecr.ap-northeast-2.amazonaws.com
 web             2       2      111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
 
 POD                              STATUS    NODE                  IP
-dashboard-api-xxxxxxxxx-aaaaa    Running   i-0aaaaaaaaaaaaaaa1   10.0.1xx.xx
-dashboard-api-xxxxxxxxx-bbbbb    Running   i-0bbbbbbbbbbbbbbb2   10.0.2xx.xx
-...
+dashboard-api-8694d656df-5hv7r   Running   i-03fcfef98fe842b6d   10.0.207.82
+dashboard-api-8694d656df-nshgs   Running   i-0e284c724d15592ed   10.0.255.160
+sensor-worker-8f87666c7-4kbj9    Running   i-0e284c724d15592ed   10.0.255.162
+sensor-worker-8f87666c7-kclwp    Running   i-03fcfef98fe842b6d   10.0.207.81
+web-6976fd87d4-jl922             Running   i-03fcfef98fe842b6d   10.0.207.80
+web-6976fd87d4-tr5gf             Running   i-0e284c724d15592ed   10.0.255.161
 
-  i-0aaaaaaaaaaaaaaa1    Ready   c5a.large    ap-northeast-2a   general-purpose
-  i-0bbbbbbbbbbbbbbb2    Ready   c5a.large    ap-northeast-2b   general-purpose
+  i-03fcfef98fe842b6d    Ready   c5a.large    ap-northeast-2b   general-purpose
+  i-0e284c724d15592ed    Ready   c5a.large    ap-northeast-2b   general-purpose
 
 REVISION  UPDATED                   STATUS    CHART          APP VERSION  DESCRIPTION
-1         Tue Nov 24 ..:..:.. 2026  deployed  iot-app-0.3.0  eeb9afa      iot-manifests@xxxxxxx (eks)
+1         Tue Nov 24 12:20:56 2026  deployed  iot-app-0.3.0  eeb9afa      iot-manifests@0e6c60a (eks)
 
 ALB는 Gateway를 만든 뒤 Auto Mode가 따로 만든다 (2 ~ 5분) → bash infra/step4/eks/alb-check.sh
 ```
@@ -259,6 +292,10 @@ ALB는 Gateway를 만든 뒤 Auto Mode가 따로 만든다 (2 ~ 5분) → bash i
 | 3/5 | `checkip.amazonaws.com`으로 내 IP, VPC 스택 `iot-step4-vpc`의 탄력적 IP 2개 | ALB 보안 그룹에 들어갈 주소 |
 | 4/5 | `helm upgrade --install iot ... --kube-context iot-eks -f values-eks.yaml --set-json gateway.alb.sourceRanges=[...] --reset-values --wait` | 처음이면 `Installing it now` (EKS에는 release가 없었다). `--wait`: Deployment가 모두 Ready가 될 때까지 기다린다 |
 | 5/5 | Deployment · Pod · 노드 · helm history | Pod 6개가 Auto Mode가 만든 노드에 놓였다 |
+
+> **두 번째 실행부터** (6장에서 chart를 고친 뒤 등): 4/5가 `Release "iot" has been upgraded`, **REVISION 2**가 된다. 이미지 · Pod 설정이 같으면 Pod는 다시 뜨지 않는다 (AGE가 그대로). 2/5의 `chart iot-manifests@...`는 지금 커밋이다 → 먼저 `git -C ../iot-manifests pull`.
+
+> **실제로는 노드 2대가 모두 `ap-northeast-2b`** 였다. 분산 규칙이 노드(hostname) 기준이라 정상이다. 가용 영역 분산은 4.6.
 
 > **노드가 2대 이상 생기는 이유**: chart의 분산 규칙(3.10, `topologyKey: kubernetes.io/hostname`, `DoNotSchedule`)이 같은 앱 Pod 2개를 **다른 노드**에 두게 한다 → Auto Mode가 노드를 2대 이상 만든다. step3에서는 노드 3대가 이미 있었다. 가용 영역까지 나누는 것은 4.6에서 다룬다.
 
@@ -279,27 +316,29 @@ bash infra/step4/eks/alb-check.sh
 ```txt
 == 1/4 Gateway iot-gw (ALB 생성 2 ~ 5분)
 NAME     CLASS   ADDRESS                                                                PROGRAMMED   AGE
-iot-gw   eks     k8s-iot-iotgw-xxxxxxxxxx-1234567890.ap-northeast-2.elb.amazonaws.com   True         3m12s
-Programmed (2m..s)  주소 k8s-iot-iotgw-xxxxxxxxxx-1234567890.ap-northeast-2.elb.amazonaws.com
+iot-gw   eks     k8s-iot-iotgw-53a56e6d48-1262713597.ap-northeast-2.elb.amazonaws.com   True         4m11s
+Programmed (1m44s)  주소 k8s-iot-iotgw-53a56e6d48-1262713597.ap-northeast-2.elb.amazonaws.com
 
 == 2/4 HTTPRoute iot
-  Accepted=True ResolvedRefs=True
+  ResolvedRefs=True Accepted=True
 
 == 3/4 ALB · 대상 그룹
-  유형 application · 체계 internet-facing · 상태 active · 가용 영역 ap-northeast-2a,ap-northeast-2b
-  80번 허용 IP: 203.0.113.10/32 3.34.x.x/32 43.200.x.x/32
+  유형 application · 체계 internet-facing · 상태 active · 가용 영역 ap-northeast-2b,ap-northeast-2a
+  80번 허용 IP: 15.165.x.x/32 203.0.113.10/32 43.200.x.x/32
   대상 그룹 2개 (모두 healthy가 될 때까지 최대 5분)
-  이름                               유형 포트  상태확인  대상(Pod IP:상태)
-  k8s-iot-dashboar-xxxxxxxxxx        ip  8000  /healthz  10.0.1xx.xx:healthy 10.0.2xx.xx:healthy
-  k8s-iot-web-xxxxxxxxxx             ip  8080  /         10.0.1xx.xx:healthy 10.0.2xx.xx:healthy
+  앱             대상 그룹 이름               유형 상태확인  대상(Pod IP:포트:상태)
+  web            k8s-iot-iot-2176713717       ip  /         10.0.207.80:8080:healthy 10.0.255.161:8080:healthy
+  dashboard-api  k8s-iot-iot-5522a28d34       ip  /healthz  10.0.255.160:8000:healthy 10.0.207.82:8000:healthy
 
-== 4/4 WSL → ALB (4m..s)
+== 4/4 WSL → ALB (1m56s)
   /                200 text/html
   /api/thresholds  200 application/json
   /api/sensors     total 6 online 0 offline 6
 
-브라우저: http://k8s-iot-iotgw-xxxxxxxxxx-1234567890.ap-northeast-2.elb.amazonaws.com
+브라우저: http://k8s-iot-iotgw-53a56e6d48-1262713597.ap-northeast-2.elb.amazonaws.com
 ```
+
+> 첫 실행 화면(위 그림)은 스크립트를 고치기 전이라 3/4가 `이름 · 유형 · 포트(1) · 상태확인 · 대상` 칸이다. 위 출력은 고친 뒤 형식 (값은 같다).
 
 | 보이는 것 | 뜻 |
 | --- | --- |
@@ -307,7 +346,9 @@ Programmed (2m..s)  주소 k8s-iot-iotgw-xxxxxxxxxx-1234567890.ap-northeast-2.el
 | `Accepted=True ResolvedRefs=True` | Gateway가 HTTPRoute를 받아들였고, `backendRefs`의 Service 2개를 찾았다 |
 | `internet-facing` · 가용 영역 2개 | 공용 서브넷 2개(4.1 VPC의 `kubernetes.io/role/elb` 태그)에 ALB가 놓였다 |
 | `80번 허용 IP` 3개 | Auto Mode가 만든 ALB 보안 그룹에 `sourceRanges`가 들어갔다. **`0.0.0.0/0`이 보이면 안 된다** |
-| 대상 유형 `ip` · 포트 8000 / 8080 | ALB → **Pod IP:컨테이너 포트**로 바로 (NodePort 없음) |
+| 대상 유형 `ip` · `:8000` / `:8080` | ALB → **Pod IP:컨테이너 포트**로 바로 (NodePort 없음). Auto Mode는 대상 그룹 자체의 포트를 자리 표시용 **`1`** 로 만들고 실제 포트는 대상마다 둔다 (콘솔 Port 칸이 1이어도 정상) |
+| 대상 그룹 이름 `k8s-iot-iot-...` | 이름으로는 어느 앱인지 알 수 없다. 스크립트가 **상태 확인 경로**로 앱을 적는다 (`/healthz` = dashboard-api, `/` = web) |
+| 줄 순서 (`ResolvedRefs` · `Accepted`, 허용 IP, 가용 영역) | AWS · Kubernetes가 주는 순서 그대로다. 순서는 달라도 된다 |
 | 상태 확인 `/healthz` · `/` | TargetGroupConfiguration 값이 들어갔다 |
 | 대상 `healthy` 2개씩 | replicas 2 = 대상 2. 새로 붙은 대상은 `initial` → `healthy`로 바뀐다 (스크립트가 기다린다) |
 | `/api/sensors ... online 0 offline 6` | 정상. 지금 센서 데이터를 보내는 곳이 없다 (6장 verify가 보낸다) |
@@ -328,8 +369,8 @@ Programmed (2m..s)  주소 k8s-iot-iotgw-xxxxxxxxxx-1234567890.ap-northeast-2.el
 | 화면 | 볼 것 |
 | --- | --- |
 | EC2 > Load Balancers > `k8s-iot-iotgw-...` | Type **application**, Scheme **Internet-facing**, DNS name = Gateway ADDRESS, 가용 영역 2개 |
-| 같은 ALB > Listeners and rules | **HTTP:80**, 규칙: 경로 `/api` → dashboard-api 대상 그룹, 나머지 → web 대상 그룹 (HTTPRoute 그대로) |
-| EC2 > Target Groups > `k8s-iot-dashboar-...` > Targets | 대상 2개 **Healthy**, Health checks 탭 경로 **`/healthz`** |
+| 같은 ALB > Listeners and rules | **HTTP:80**, 규칙: `/healthz` · `/api` → dashboard-api 대상 그룹, 나머지 → web 대상 그룹 (HTTPRoute 그대로) |
+| EC2 > Target Groups > `k8s-iot-iot-...` (Health checks 탭 경로가 **`/healthz`** 인 것) > Targets | 대상 2개 **Healthy**, Port **8000** |
 | 같은 ALB > Security | 인바운드 80 = **허용 IP 3개만** |
 | EKS > `iot-eks` > Resources > Workloads | Deployment 3개 · Pod 6개 |
 
@@ -375,6 +416,9 @@ verify-xxxxx-xxxxx   i-0aaaaaaaaaaaaaaa1   111122223333.dkr.ecr.ap-northeast-2.a
 | `uid 10001` | verify Job의 `fsGroup: 10001`로 EBS 볼륨에 쓸 수 있었다 (4.2 4장) |
 | PVC `Bound` · `ebs` | 4.2에서 `Pending`이던 PVC가 **첫 verify Pod가 놓인 가용 영역**에 EBS로 만들어졌다 |
 | `가용 영역 ap-northeast-2a` | 다음 verify Job도 **이 가용 영역의 노드**에만 놓인다 (EBS는 다른 AZ에 붙지 않는다 → 4.6) |
+
+> **첫 실행은 실패했다** (`Failed`, 0초 만에 종료 코드 1). verify는 시작할 때 `/healthz`로 dashboard-api가 떴는지 본다. 그런데 HTTPRoute가 `/api`만 dashboard-api로 보내서 `/healthz`는 **web**으로 갔고, web이 대시보드 HTML(200)을 돌려줘 `JSONDecodeError`로 끝났다. EC2 verify는 클러스터 안 주소로 dashboard-api를 직접 불러서 드러나지 않았다 (입구를 거쳐 검증한 것은 이번이 처음). → chart `0.3.1`에 `/healthz` 정확히 일치 규칙을 더하고 **`deploy.sh` → `alb-check.sh` → `verify-eks.sh`** 를 다시 실행한다.<br />
+> 이제 `verify-eks.sh`는 16/16이 아니면 **로그 마지막 30줄과 종료 코드**를 그대로 보여 준다 (그때는 결과 줄을 걸러 내서 Traceback이 안 보였다).
 
 > 결과 줄이 `연결 실패`(종료 코드 2)면 Pod → ALB가 막힌 것이다. 대부분 **NAT IP가 허용 IP에 없을 때**다 → 10장.
 
@@ -473,6 +517,7 @@ NAT 게이트웨이         2개
 | 4장 4/4 `000` | DNS가 아직 안 퍼졌다 · 내 IP가 허용 IP와 다르다 | 1 ~ 2분 뒤 다시. `curl -s https://checkip.amazonaws.com` 이 3/5의 내 IP와 다르면 `deploy.sh` 다시 |
 | 4장 4/4 `503` | 대상이 아직 없다 · healthy가 아니다 | 3/4 대상 상태 확인 |
 | 6장 1/4 `/api/thresholds 가 000` | 위 4장 4/4와 같다 | 위 줄 |
+| 6장 `Failed` 즉시, 로그에 `JSONDecodeError` (`rig.get("/healthz")`) | ALB에서 `/healthz`가 web으로 갔다 (chart 0.3.0) | `git -C ../iot-manifests pull` (chart **0.3.1**) → `deploy.sh` → `alb-check.sh` → `verify-eks.sh`. 확인: `curl -s http://<ALB>/healthz` 가 JSON이어야 한다 (HTML이면 아직 0.3.0) |
 | 6장 `연결 실패` · 종료 코드 2 | verify Pod → ALB가 막혔다 (NAT IP가 허용 IP에 없다) | `alb-check.sh` 3/4의 허용 IP에 NAT 2개가 있는지 → 없으면 `deploy.sh` 다시 |
 | 6장 TC-01 ~ 05 `FAIL` | 메시지가 sensor-worker까지 안 온다 | EC2가 켜져 있지 않은지(큐를 나눠 먹는다), `kubectl --context iot-eks logs -n iot deploy/sensor-worker` |
 | 6장 TC-07 ~ 11이 오래 걸린다 | 직전 알림 뒤 5분 생략 규칙 → verify가 스스로 기다린다 | 정상 |
@@ -487,7 +532,7 @@ NAT 게이트웨이         2개
 
 | 확인 | 결과 | 장 |
 | --- | --- | --- |
-| chart | `gateway.provider: alb` → LoadBalancerConfiguration · TargetGroupConfiguration 2 · Gateway · HTTPRoute, **EC2 렌더링 그대로** | 2장 |
+| chart | `gateway.provider: alb` → LoadBalancerConfiguration · TargetGroupConfiguration 2 · Gateway · HTTPRoute(+ `/healthz`), **EC2 렌더링 그대로** | 2장 |
 | 배포 | release `iot` **deployed** (`iot-manifests@... (eks)`), Deployment 3개 **2/2**, 노드 2대 안팎 | 3장 |
 | ALB | Gateway **Programmed**, **internet-facing**, 허용 IP **3개만**, 대상 그룹 2개(ip) 대상 **healthy** | 4장 |
 | 접속 | WSL · 브라우저 → `http://<ALB>` `/` · `/api/*` **200** | 4 · 5장 |
@@ -497,25 +542,25 @@ NAT 게이트웨이         2개
 
 | 항목 | 시작 (4.2 끝) | 끝 (4.3) |
 | --- | --- | --- |
-| EKS 앱 | 없음 | **release `iot` REVISION 1** (Pod 6개) |
+| EKS 앱 | 없음 | **release `iot` REVISION 2** (Pod 6개, 2는 chart 0.3.1) |
 | 입구 | GatewayClass `eks`만 | **ALB** `http://k8s-iot-iotgw-....elb.amazonaws.com` (허용 IP 3개) |
 | 노드 | 0대 | **2대 안팎** |
 | PVC `verify-results` | Pending | **Bound** (EBS 1Gi) |
-| chart | 0.2.0 (`values-eks`: gateway 끔) | **0.3.0** (`values-eks`: ALB) |
+| chart | 0.2.0 (`values-eks`: gateway 끔) | **0.3.1** (`values-eks`: ALB) |
 | EC2 개발 클러스터 | 정지 | 정지 (그대로) |
 
 ### 실제 실행 결과 (실행 후 채움)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 3장 배포 걸린 시간 · 노드 수 · 인스턴스 유형 · 가용 영역 | |
-| 3장 Pod 배치 (노드별) | |
-| 4장 Programmed까지 시간 · 대상 healthy까지 시간 | |
-| 4장 ALB 가용 영역 · 허용 IP 줄 | |
-| 4장 `/` · `/api/thresholds` 응답 | |
-| 6장 verify 결과 · 걸린 시간 | |
-| 6장 EBS 가용 영역 | |
+| 실행 날짜 | 2026-11-24 (첫 배포 12:20 KST, REVISION 1 · chart 0.3.0) |
+| 3장 배포 걸린 시간 · 노드 수 · 인스턴스 유형 · 가용 영역 | **1m35s**, 노드 **2대**, `c5a.large` 2대, 둘 다 **ap-northeast-2b** |
+| 3장 Pod 배치 (노드별) | 노드마다 dashboard-api · sensor-worker · web **1개씩** (분산 규칙대로) |
+| 4장 Programmed까지 시간 · 대상 healthy까지 시간 | Programmed **1m44s**, 4/4 시작까지 **1m56s** (대상 4개 healthy) |
+| 4장 ALB 가용 영역 · 허용 IP 줄 | `ap-northeast-2b,ap-northeast-2a`, 허용 IP **3개** (내 IP + NAT 2), `0.0.0.0/0` 없음. 대상 그룹 포트는 `1`(자리 표시), 대상 포트 8000 / 8080 |
+| 4장 `/` · `/api/thresholds` 응답 | **200** `text/html` · **200** `application/json`, `/api/sensors` total 6 · offline 6 |
+| 6장 verify 결과 · 걸린 시간 | 1차: **Failed** (0초, `/healthz` → web → `JSONDecodeError`) → chart 0.3.1. 2차: |
+| 6장 EBS 가용 영역 | **ap-northeast-2b** (1차 실행 때 생김, 노드와 같은 가용 영역) |
 | 9장 시간당 자원 | |
 
 다음 단계: **4.4 데이터 유지** — 앱 · verify Pod와 노드를 교체해도 데이터(DynamoDB · EBS PVC)가 유지되는지 확인하고, DynamoDB는 VPC 엔드포인트로 연결한다.
