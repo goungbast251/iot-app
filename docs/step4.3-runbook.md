@@ -49,7 +49,7 @@ ls infra/step4/eks
 | 항목 | 확인 (WSL) | 이렇게 나오면 됨 |
 | --- | --- | --- |
 | 최신 코드 | `ls infra/step4/eks` | 4.2 파일 + **`alb-check.sh  deploy.sh  verify-eks.sh`** |
-| 최신 chart | `git -C ../iot-manifests log --oneline -1` | **`step4.3: EKS 입구 ALB`** 커밋 |
+| 최신 chart | `git -C ../iot-manifests log --oneline -1` | **`step4.3: ALB에서 /healthz → dashboard-api`** 커밋 (`be6430e`) |
 | 4.2 설정 | `bash infra/step4/eks/check-cluster.sh \| tail -n 1` | **`4.2 확인 통과`** |
 | EC2 개발 클러스터 | `aws ec2 describe-instances --filters Name=tag:Project,Values=step3 --query 'Reservations[].Instances[].State.Name' --output text` | **`stopped stopped stopped`** (켜져 있으면 `bash infra/step3/stop-step.sh`) |
 | helm | `helm version --short` | **`v4.3.1`** (4.1에서 설치) |
