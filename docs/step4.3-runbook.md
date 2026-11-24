@@ -14,7 +14,7 @@ EC2에서 검증한 **같은 chart · 같은 이미지**를 EKS `iot-eks`에 `va
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 10. 문제 해결에서 같은 증상을 찾는다.
 - **이번 단계부터 ALB와 노드(2대 안팎)에 시간당 요금이 나간다** → 9장. **EC2 개발 클러스터는 정지 상태로 둔다** (`deploy.sh`가 켜져 있으면 멈춘다).
 
-> **2 ~ 5장 출력은 실제 결과다** (2026-11-24 첫 실행). 첫 verify는 `/healthz`가 ALB에서 web으로 가서 실패했다 → chart에 규칙 하나를 더했다 (2장 · 6장). **6장 · 9장 출력은 아직 실제 결과가 아니다** (다시 실행한 뒤 바꿔 넣는다).<br />
+> **이 문서의 출력은 실제 결과다** (2026-11-24). 첫 verify는 `/healthz`가 ALB에서 web으로 가서 실패했다 → chart에 규칙 하나를 더하고 다시 실행했다 (2장 · 6장). 6장 · 9장은 다시 실행한 결과다.<br />
 > 계정 ID(`111122223333`) · ALB 이름 · IP · 노드 이름 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.** 내 공인 IP도 가린다 (ALB 허용 IP).
 
@@ -388,25 +388,25 @@ bash infra/step4/eks/verify-eks.sh
 
 ```txt
 == 1/4 준비
-ALB       http://k8s-iot-iotgw-xxxxxxxxxx-1234567890.ap-northeast-2.elb.amazonaws.com (/api/thresholds 200)
+ALB       http://k8s-iot-iotgw-53a56e6d48-1262713597.ap-northeast-2.elb.amazonaws.com (/api/thresholds 200)
 꺼짐      WSL simulator
 
 == 2/4 verify Job 만들기 (DASHBOARD_API_URL = ALB)
-만듦      job.batch/verify-xxxxx
-  DASHBOARD_API_URL=http://k8s-iot-iotgw-xxxxxxxxxx-1234567890.ap-northeast-2.elb.amazonaws.com
+만듦      job.batch/verify-gxlxq
+  DASHBOARD_API_URL=http://k8s-iot-iotgw-53a56e6d48-1262713597.ap-northeast-2.elb.amazonaws.com
 
 == 3/4 결과 (노드 · EBS 준비 1 ~ 3분 + 검증 10분 안팎)
-결과 파일: /results/verify-20261124T......Z.log (노드 i-0aaaaaaaaaaaaaaa1, uid 10001)
+결과 파일: /results/verify-20261124T063958Z.log (노드 i-0e284c724d15592ed, uid 10001)
 결과: 16개 중 16개 통과
 NAME           STATUS
-verify-xxxxx   Complete
+verify-gxlxq   Complete
 
 == 4/4 결과 파일 PVC (ebs)
-NAME             STATUS   VOLUME         CAPACITY   ACCESS MODES   STORAGECLASS   AGE
-verify-results   Bound    pvc-xxxxxxxx   1Gi        RWO            ebs            ..m
-  EBS vol-0123456789abcdef0 · 1Gi · 가용 영역 ap-northeast-2a
+NAME             STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+verify-results   Bound    pvc-282eeeb7-9cde-4460-bebe-a388a78fe364   1Gi        RWO            ebs            <unset>                 3h50m
+  EBS vol-0b7699bb0e6d49d14 · 1Gi · 가용 영역 ap-northeast-2b
 POD                  NODE                  IMAGE
-verify-xxxxx-xxxxx   i-0aaaaaaaaaaaaaaa1   111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa
+verify-gxlxq-8mh7x   i-0e284c724d15592ed   111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa
 ```
 
 | 보이는 것 | 뜻 |
@@ -415,7 +415,7 @@ verify-xxxxx-xxxxx   i-0aaaaaaaaaaaaaaa1   111122223333.dkr.ecr.ap-northeast-2.a
 | `16개 중 16개 통과` | MQTT(IoT Core) → IoT 규칙 → SQS → **EKS sensor-worker**(Pod Identity) → DynamoDB · SNS → **EKS dashboard-api** → **ALB** 전체 경로가 EC2와 같게 동작한다 |
 | `uid 10001` | verify Job의 `fsGroup: 10001`로 EBS 볼륨에 쓸 수 있었다 (4.2 4장) |
 | PVC `Bound` · `ebs` | 4.2에서 `Pending`이던 PVC가 **첫 verify Pod가 놓인 가용 영역**에 EBS로 만들어졌다 |
-| `가용 영역 ap-northeast-2a` | 다음 verify Job도 **이 가용 영역의 노드**에만 놓인다 (EBS는 다른 AZ에 붙지 않는다 → 4.6) |
+| `가용 영역 ap-northeast-2b` | 다음 verify Job도 **이 가용 영역의 노드**에만 놓인다 (EBS는 다른 AZ에 붙지 않는다 → 4.6) |
 
 > **첫 실행은 실패했다** (`Failed`, 0초 만에 종료 코드 1). verify는 시작할 때 `/healthz`로 dashboard-api가 떴는지 본다. 그런데 HTTPRoute가 `/api`만 dashboard-api로 보내서 `/healthz`는 **web**으로 갔고, web이 대시보드 HTML(200)을 돌려줘 `JSONDecodeError`로 끝났다. EC2 verify는 클러스터 안 주소로 dashboard-api를 직접 불러서 드러나지 않았다 (입구를 거쳐 검증한 것은 이번이 처음). → chart `0.3.1`에 `/healthz` 정확히 일치 규칙을 더하고 **`deploy.sh` → `alb-check.sh` → `verify-eks.sh`** 를 다시 실행한다.<br />
 > 이제 `verify-eks.sh`는 16/16이 아니면 **로그 마지막 30줄과 종료 코드**를 그대로 보여 준다 (그때는 결과 줄을 걸러 내서 Traceback이 안 보였다).
@@ -480,13 +480,13 @@ bash infra/step4/eks/status.sh
 ```txt
 == 클러스터
 iot-eks                ACTIVE	1.36
-iot-step4-vpc          vpc-0123456789abcdef0
+iot-step4-vpc          vpc-04db11a86aedfc887
 
 == 시간당 요금이 나가는 자원
 노드 (EC2)             2대  c5a.large c5a.large
 EBS (PV)               1개
 NAT 게이트웨이         2개
-로드밸런서             1개 application:k8s-iot-iotgw-xxxxxxxxxx:
+로드밸런서             1개 application:k8s-iot-iotgw-53a56e6d48
 탄력적 IP (NAT)        2개
 ```
 
@@ -559,8 +559,8 @@ NAT 게이트웨이         2개
 | 4장 Programmed까지 시간 · 대상 healthy까지 시간 | Programmed **1m44s**, 4/4 시작까지 **1m56s** (대상 4개 healthy) |
 | 4장 ALB 가용 영역 · 허용 IP 줄 | `ap-northeast-2b,ap-northeast-2a`, 허용 IP **3개** (내 IP + NAT 2), `0.0.0.0/0` 없음. 대상 그룹 포트는 `1`(자리 표시), 대상 포트 8000 / 8080 |
 | 4장 `/` · `/api/thresholds` 응답 | **200** `text/html` · **200** `application/json`, `/api/sensors` total 6 · offline 6 |
-| 6장 verify 결과 · 걸린 시간 | 1차: **Failed** (0초, `/healthz` → web → `JSONDecodeError`) → chart 0.3.1. 2차: |
-| 6장 EBS 가용 영역 | **ap-northeast-2b** (1차 실행 때 생김, 노드와 같은 가용 영역) |
-| 9장 시간당 자원 | |
+| 6장 verify 결과 · 걸린 시간 | 1차: **Failed** (0초, `/healthz` → web → `JSONDecodeError`) → chart 0.3.1. 2차(15:39 KST 시작): **16개 중 16개 통과** · `Complete`, ALB 주소로 |
+| 6장 EBS 가용 영역 | **ap-northeast-2b** `vol-0b7699bb0e6d49d14` (1차 실행 때 생김). 2차 verify Pod도 2b 노드 `i-0e284c724d15592ed`에, 같은 볼륨 |
+| 9장 시간당 자원 | 노드 **2대**(c5a.large), EBS **1개**, NAT **2개**, 로드밸런서 **1개**(application), 탄력적 IP **2개** → 시간당 약 \$0.45 |
 
 다음 단계: **4.4 데이터 유지** — 앱 · verify Pod와 노드를 교체해도 데이터(DynamoDB · EBS PVC)가 유지되는지 확인하고, DynamoDB는 VPC 엔드포인트로 연결한다.
