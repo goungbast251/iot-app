@@ -15,7 +15,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 10. 문제 해결에서 같은 증상을 찾는다.
 - 엔드포인트는 **요금이 없다.** 노드 교체 중에는 잠깐 노드가 1대 더 생길 수 있다 → 9장. **EC2 개발 클러스터는 정지 상태 그대로.**
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** 스크립트는 정적 검사(shellcheck)와 가짜 aws · kubectl로 흐름만 확인했다. 실제 결과는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> **이 문서의 출력은 11/24 실제 실행 결과다** (화면 그림과 같다). 실행 뒤 스크립트 세 군데를 고쳤다: `data-check.sh` 결과 파일 Pod(4장), `create-endpoints.sh` 경로 표시(2장), `replace-test.sh` Pod 세기(5장). 출력은 고친 스크립트 기준이고, 다른 점은 각 장 표에 적었다.<br />
 > 계정 ID(`111122223333`) · 엔드포인트 ID · IP · 노드 이름 · 지문 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다** (3장 거부 메시지 · 엔드포인트 정책에 나온다).
 
@@ -105,19 +105,19 @@ bash infra/step4/eks/create-endpoints.sh
 
 ```txt
 == 1/3 VPC · 사설 경로 테이블
-VPC       vpc-0123456789abcdef0 (iot-step4-vpc)
-경로표    rtb-0aaaaaaaaaaaaaaa1    서브넷 subnet-0aaaaaaaaaaaaaaa1 · 0.0.0.0/0 → nat-0aaaaaaaaaaaaaaa1
-경로표    rtb-0bbbbbbbbbbbbbbb2    서브넷 subnet-0bbbbbbbbbbbbbbb2 · 0.0.0.0/0 → nat-0bbbbbbbbbbbbbbb2
+VPC       vpc-04db11a86aedfc887 (iot-step4-vpc)
+경로표    rtb-045536c0ef303056c    서브넷 subnet-04cb2887e7d5f7936 · 0.0.0.0/0 → nat-058b7530e11af045d
+경로표    rtb-06d0816b7d8cdfa43    서브넷 subnet-006794fbd2c227204 · 0.0.0.0/0 → nat-0c9945838b75e6f5c
 
 == 2/3 엔드포인트 정책 (iot_* 테이블만, 시험 Pod ep-deny-test 거부)
   AllowIotTablesOnly   Allow ap-northeast-2:111122223333:table/iot_*, ap-northeast-2:111122223333:table/iot_*/*
   DenyEndpointTestPod  Deny  aws:PrincipalTag/kubernetes-pod-name = ep-deny-test
 
 == 3/3 게이트웨이 엔드포인트 com.amazonaws.ap-northeast-2.dynamodb
-만듦      vpce-0123456789abcdef0
-상태      available · 주소 목록(prefix list) pl-xxxxxxxx
-경로      rtb-0aaaaaaaaaaaaaaa1    pl-xxxxxxxx → vpce-0123456789abcdef0
-경로      rtb-0bbbbbbbbbbbbbbb2    pl-xxxxxxxx → vpce-0123456789abcdef0
+만듦      vpce-09af73b3cc39281a4
+상태      available · 주소 목록(prefix list) pl-48a54021
+경로      rtb-045536c0ef303056c    pl-48a54021 → vpce-09af73b3cc39281a4
+경로      rtb-06d0816b7d8cdfa43    pl-48a54021 → vpce-09af73b3cc39281a4
 
 확인: bash infra/step4/eks/endpoint-check.sh
 ```
@@ -128,6 +128,7 @@ VPC       vpc-0123456789abcdef0 (iot-step4-vpc)
 | `iot_*`, `iot_*/*` | 테이블 · 테이블 아래 자원(인덱스 · 스트림). 앱 테이블 6개가 모두 여기에 든다 |
 | `pl-xxxxxxxx` | AWS가 관리하는 **DynamoDB 주소 대역 목록**(prefix list). 목적지가 이 목록 안이면 엔드포인트로, 아니면 그대로 NAT로 |
 | `만듦` | 다시 실행하면 **`있음`** (정책 · 경로 테이블이 같으면 그대로, 다르면 **`바꿈`**) |
+| 첫 실행 화면의 `경로 ... → None` | 만든 직후라 경로 줄이 아직 안 보였다 (바로 뒤 3장에서는 `vpce-...`). 지금 스크립트는 최대 1분 기다렸다가 보여 준다 → 위 출력 |
 
 > **경로가 바뀌는 순간** 이미 NAT로 열려 있던 DynamoDB 연결이 끊길 수 있다. 앱(boto3)은 다시 연결해 재시도한다. sensor-worker가 그 사이 처리하던 메시지는 SQS가 다시 준다 (지금은 센서 값을 보내지 않으니 영향 없음).
 
@@ -154,17 +155,17 @@ bash infra/step4/eks/endpoint-check.sh
 
 ```txt
 == 1/4 엔드포인트
-  vpce-0123456789abcdef0 · Gateway · available
+  vpce-09af73b3cc39281a4 · Gateway · available
   정책 AllowIotTablesOnly   Allow
   정책 DenyEndpointTestPod  Deny
 
 == 2/4 사설 경로 테이블
-  있음   rtb-0aaaaaaaaaaaaaaa1          pl-xxxxxxxx → vpce-0123456789abcdef0  (나머지 0.0.0.0/0 → nat-0aaaaaaaaaaaaaaa1)
-  있음   rtb-0bbbbbbbbbbbbbbb2          pl-xxxxxxxx → vpce-0123456789abcdef0  (나머지 0.0.0.0/0 → nat-0bbbbbbbbbbbbbbb2)
+  있음   rtb-06d0816b7d8cdfa43          pl-48a54021 → vpce-09af73b3cc39281a4  (나머지 0.0.0.0/0 → nat-0c9945838b75e6f5c)
+  있음   rtb-045536c0ef303056c          pl-48a54021 → vpce-09af73b3cc39281a4  (나머지 0.0.0.0/0 → nat-058b7530e11af045d)
 
 == 3/4 DynamoDB 주소가 주소 목록 안에 있는지
-  pl-xxxxxxxx = n개 대역: x.x.x.x/nn ...
-  안     dynamodb.ap-northeast-2.amazonaws.com x.x.x.x x.x.x.x/nn
+  pl-48a54021 = 2개 대역: 35.71.109.0/24 52.94.6.0/24
+  안     dynamodb.ap-northeast-2.amazonaws.com 35.71.109.0 35.71.109.0/24
 
 == 4/4 Pod → DynamoDB (SA dashboard-api, 이름만 다른 Pod 2개)
   Ready     pod/ep-allow-test · pod/ep-deny-test
@@ -199,21 +200,21 @@ bash infra/step4/eks/data-check.sh save 전
 
 ```txt
 == 1/3 DynamoDB (TTL 없는 테이블 4개)
-dynamodb iot_thresholds     건수 3     지문 xxxxxxxxxxxx
-dynamodb iot_sensor_state   건수 6     지문 xxxxxxxxxxxx
-dynamodb iot_anomalies      건수 ..    지문 xxxxxxxxxxxx
-dynamodb iot_alert_history  건수 ..    지문 xxxxxxxxxxxx
+dynamodb iot_thresholds     건수 3     지문 ab0fa99a39a2
+dynamodb iot_sensor_state   건수 6     지문 7a8212fece5e
+dynamodb iot_anomalies      건수 72    지문 ef935d43d9d1
+dynamodb iot_alert_history  건수 56    지문 c4747df0c351
 
 == 2/3 EBS (PVC verify-results)
 ebs      verify-results vol-0b7699bb0e6d49d14 · 1Gi · 가용 영역 ap-northeast-2b
 
 == 3/3 결과 파일 (verify와 같은 uid 10001로 PVC를 붙인 Pod data-check-results, 읽기만)
   EBS가 붙을 노드를 기다린다 (그 가용 영역에 노드가 없으면 Auto Mode가 만든다, 1 ~ 3분)
-파일     verify-20261124T042435Z.log             977 바이트 지문 xxxxxxxxxxxx
-파일     verify-20261124T......Z.log            .... 바이트 지문 xxxxxxxxxxxx
-  (2개, 읽은 노드 i-0xxxxxxxxxxxxxxxx)
+파일     verify-20261124T042435Z.log             977 바이트 지문 c520a1ad172e
+파일     verify-20261124T063958Z.log            2817 바이트 지문 92f1c8a6c858
+  (2개, 읽은 노드 i-0e284c724d15592ed)
 
-기록      /home/<나>/.iot-step4/data-전.txt
+기록      /home/python/.iot-step4/data-전.txt
 ```
 
 | 보이는 것 | 뜻 |
@@ -240,19 +241,27 @@ bash infra/step4/eks/replace-test.sh pods
 
 ```txt
 == 1/3 지금 Pod
-POD                              STATUS    NODE                  START
-dashboard-api-xxxxxxxxxx-aaaaa   Running   i-0aaaaaaaaaaaaaaa1   2026-11-24T03:2x:xxZ
-...
+POD                              STATUS      NODE                  START
+dashboard-api-8694d656df-5hv7r   Running     i-03fcfef98fe842b6d   2026-11-24T03:21:27Z
+dashboard-api-8694d656df-nshgs   Running     i-0e284c724d15592ed   2026-11-24T03:21:27Z
+sensor-worker-8f87666c7-4kbj9    Running     i-0e284c724d15592ed   2026-11-24T03:21:28Z
+sensor-worker-8f87666c7-kclwp    Running     i-03fcfef98fe842b6d   2026-11-24T03:21:27Z
+web-6976fd87d4-jl922             Running     i-03fcfef98fe842b6d   2026-11-24T03:21:27Z
+web-6976fd87d4-tr5gf             Running     i-0e284c724d15592ed   2026-11-24T03:21:27Z
 
 == 2/3 rollout restart (Deployment 3개, 롤링: 새 Pod가 Ready가 된 뒤 옛 Pod를 끈다)
-다시 띄움 dashboard-api  (0m3xs)
-다시 띄움 sensor-worker  (0m4xs)
-다시 띄움 web            (0m2xs)
+다시 띄움 dashboard-api  (0m23s)
+다시 띄움 sensor-worker  (0m40s)
+다시 띄움 web            (0m16s)
 
-== 3/3 바뀐 뒤 (2m..s)
-POD                              STATUS    NODE                  START
-dashboard-api-yyyyyyyyyy-ccccc   Running   i-0aaaaaaaaaaaaaaa1   2026-11-24T0x:xx:xxZ
-...
+== 3/3 바뀐 뒤 (1m24s)
+POD                              STATUS      NODE                  START
+dashboard-api-b9cfc7c7b-5fq24    Running     i-03fcfef98fe842b6d   2026-11-24T07:15:44Z
+dashboard-api-b9cfc7c7b-qvlk4    Running     i-0e284c724d15592ed   2026-11-24T07:15:32Z
+sensor-worker-6f6674b5d-s7znx    Running     i-0e284c724d15592ed   2026-11-24T07:15:57Z
+sensor-worker-6f6674b5d-z7qjq    Running     i-03fcfef98fe842b6d   2026-11-24T07:16:16Z
+web-76b7966849-jbzj6             Running     i-03fcfef98fe842b6d   2026-11-24T07:16:46Z
+web-76b7966849-qqdjw             Running     i-0e284c724d15592ed   2026-11-24T07:16:37Z
 
 옛 Pod 남음 0개 · Ready 6/6 · WSL → ALB /api/thresholds 200
 ```
@@ -268,24 +277,25 @@ bash infra/step4/eks/data-check.sh compare 전 Pod교체후
 
 ```txt
 == 비교 전 → Pod교체후
-  같음   dynamodb iot_alert_history                   건수 ..    지문 xxxxxxxxxxxx
-  같음   dynamodb iot_anomalies                       건수 ..    지문 xxxxxxxxxxxx
-  같음   dynamodb iot_sensor_state                    건수 6     지문 xxxxxxxxxxxx
-  같음   dynamodb iot_thresholds                      건수 3     지문 xxxxxxxxxxxx
+  같음   dynamodb iot_alert_history                   건수 56    지문 c4747df0c351
+  같음   dynamodb iot_anomalies                       건수 72    지문 ef935d43d9d1
+  같음   dynamodb iot_sensor_state                    건수 6     지문 7a8212fece5e
+  같음   dynamodb iot_thresholds                      건수 3     지문 ab0fa99a39a2
   같음   ebs verify-results                           vol-0b7699bb0e6d49d14 · 1Gi · 가용 영역 ap-northeast-2b
-  같음   파일 verify-20261124T042435Z.log               977 바이트 지문 xxxxxxxxxxxx
-  같음   파일 verify-20261124T......Z.log              .... 바이트 지문 xxxxxxxxxxxx
+  같음   파일 verify-20261124T042435Z.log               977 바이트 지문 c520a1ad172e
+  같음   파일 verify-20261124T063958Z.log              2817 바이트 지문 92f1c8a6c858
 
-  [전] 노드 i-0aaaaaaaaaaaaaaa1(ap-northeast-2b) i-0bbbbbbbbbbbbbbb2(ap-northeast-2b)
-  [전] Pod dashboard-api-xxxxxxxxxx-aaaaa ...
-  [Pod교체후] 노드 i-0aaaaaaaaaaaaaaa1(ap-northeast-2b) i-0bbbbbbbbbbbbbbb2(ap-northeast-2b)
-  [Pod교체후] Pod dashboard-api-yyyyyyyyyy-ccccc ...
+  [전] 노드 i-03fcfef98fe842b6d(ap-northeast-2b) i-0e284c724d15592ed(ap-northeast-2b)
+  [전] Pod dashboard-api-8694d656df-5hv7r dashboard-api-8694d656df-nshgs sensor-worker-8f87666c7-4kbj9 ...
+  [Pod교체후] 노드 i-03fcfef98fe842b6d(ap-northeast-2b) i-0e284c724d15592ed(ap-northeast-2b)
+  [Pod교체후] Pod dashboard-api-b9cfc7c7b-5fq24 dashboard-api-b9cfc7c7b-qvlk4 sensor-worker-6f6674b5d-s7znx ...
 
 데이터 그대로 (7개 같음)
 ```
 
 | 보이는 것 | 뜻 |
 | --- | --- |
+| 첫 실행 화면의 `verify-gxlxq-8mh7x`(Succeeded) · `verify-jzfj9-w5q6r`(Failed) · `옛 Pod 남음 2개` | 4.3에서 끝난 **verify Job Pod 2개**까지 셌다 (Deployment가 아니라 다시 뜨지 않는다). 앱 Pod 6개는 모두 바뀌었다. 지금 스크립트는 Job Pod를 빼고 센다 → 위 출력 |
 | Pod 이름이 모두 바뀜 | 새 Pod = 새 컨테이너. 컨테이너 안에는 아무것도 남기지 않는다 (읽기 전용 루트 파일 시스템, 3.10) |
 | DynamoDB `같음` | 상태 · 이력은 처음부터 **클러스터 밖**(DynamoDB)에 있다. 새 Pod가 같은 테이블을 읽는다 |
 | 새 Pod가 뜰 때 init container `check-dynamodb` 통과 | 새 Pod도 **엔드포인트를 지나** DynamoDB를 읽었다 (2장 이후 사설 서브넷의 DynamoDB 요청은 모두 엔드포인트) |
@@ -312,28 +322,32 @@ bash infra/step4/eks/replace-test.sh node all
 ```txt
 == 1/3 지금 노드 (NodeClaim = Auto Mode가 만든 노드 하나)
 NODECLAIM               NODE                  TYPE        ZONE              READY   CREATED
-general-purpose-aaaaa   i-0aaaaaaaaaaaaaaa1   c5a.large   ap-northeast-2b   True    2026-11-24T03:1x:xxZ
-general-purpose-bbbbb   i-0bbbbbbbbbbbbbbb2   c5a.large   ap-northeast-2b   True    2026-11-24T03:1x:xxZ
+general-purpose-957sx   i-0e284c724d15592ed   c5a.large   ap-northeast-2b   True    2026-11-24T03:20:59Z
+general-purpose-hmhjn   i-03fcfef98fe842b6d   c5a.large   ap-northeast-2b   True    2026-11-24T03:20:59Z
 ...
 
 == 2/3 바꾸기 (2개, 하나씩)
 
-== NodeClaim general-purpose-aaaaa 지우기 (노드 i-0aaaaaaaaaaaaaaa1)
-지움 요청 general-purpose-aaaaa → 노드를 비우고(drain) EC2를 지운다 · 갈 곳 없는 Pod는 Auto Mode가 새 노드를 만들어 옮긴다
-  0m10s   노드 2대 · 옛 노드 남음 · Ready Pod 5/6
-  0m40s   노드 3대 · 옛 노드 남음 · Ready Pod 5/6
-  1m30s   노드 3대 · 옛 노드 남음 · Ready Pod 6/6
-  2m00s   노드 2대 · 옛 노드 없어짐 · Ready Pod 6/6
-끝        2m00s (옛 노드 없어짐, Pod 모두 Ready)
+== NodeClaim general-purpose-957sx 지우기 (노드 i-0e284c724d15592ed)
+지움 요청 general-purpose-957sx → 노드를 비우고(drain) EC2를 지운다 · 갈 곳 없는 Pod는 Auto Mode가 새 노드를 만들어 옮긴다
+  0m14s   노드 2대 · 옛 노드 남음 · Ready Pod 5/6
+  0m26s   노드 1대 · 옛 노드 남음 · Ready Pod 6/6
+  0m39s   노드 1대 · 옛 노드 없어짐 · Ready Pod 6/6
+끝        0m39s (옛 노드 없어짐, Pod 모두 Ready)
 
-== NodeClaim general-purpose-bbbbb 지우기 (노드 i-0bbbbbbbbbbbbbbb2)
-...
-끝        2m..s (옛 노드 없어짐, Pod 모두 Ready)
+== NodeClaim general-purpose-hmhjn 지우기 (노드 i-03fcfef98fe842b6d)
+지움 요청 general-purpose-hmhjn → 노드를 비우고(drain) EC2를 지운다 · 갈 곳 없는 Pod는 Auto Mode가 새 노드를 만들어 옮긴다
+  0m13s   노드 1대 · 옛 노드 남음 · Ready Pod 3/6
+  0m25s   노드 3대 · 옛 노드 남음 · Ready Pod 3/6
+  0m38s   노드 3대 · 옛 노드 남음 · Ready Pod 4/6
+  1m02s   노드 3대 · 옛 노드 남음 · Ready Pod 5/6
+  1m15s   노드 2대 · 옛 노드 없어짐 · Ready Pod 6/6
+끝        1m15s (옛 노드 없어짐, Pod 모두 Ready)
 
-== 3/3 바뀐 뒤 (4m..s)
+== 3/3 바뀐 뒤 (1m59s)
 NODECLAIM               NODE                  TYPE        ZONE              READY   CREATED
-general-purpose-ccccc   i-0ccccccccccccccc3   c5a.large   ap-northeast-2x   True    2026-11-24T0x:xx:xxZ
-general-purpose-ddddd   i-0ddddddddddddddd4   c5a.large   ap-northeast-2x   True    2026-11-24T0x:xx:xxZ
+general-purpose-4mxzf   i-010556080d28731d3   c5a.large   ap-northeast-2b   True    2026-11-24T07:54:52Z
+general-purpose-d78dz   i-093a87bcc53ca7a76   c5a.large   ap-northeast-2b   True    2026-11-24T07:54:52Z
 ...
 
 Ready 6/6 · WSL → ALB /api/thresholds 200
@@ -341,6 +355,8 @@ Ready 6/6 · WSL → ALB /api/thresholds 200
 
 | 보이는 것 | 뜻 |
 | --- | --- |
+| 첫 번째 노드: 39초, **노드 1대**로 | 남은 노드에 자리가 있어 Auto Mode가 **새 노드 없이** Pod를 옮겼다 (같은 앱 Pod 2개가 한 노드에. 분산 규칙은 노드가 하나뿐이면 막지 않는다) |
+| 두 번째 노드: 1분 15초, `Ready Pod 3/6` → 새 노드 2대 | 마지막 노드라 갈 곳이 없어 Pod가 `Pending` → Auto Mode가 **새 노드 2대**(분산 규칙)를 만들었다. Ready가 3까지 내려갔지만 PDB(`minAvailable: 1`) 때문에 **앱마다 1개는 남았다** |
 | `Ready Pod 5/6` | 옛 노드에서 나온 Pod가 새 자리에서 뜨는 중. PDB 때문에 **앱마다 하나는 살아 있다** (화면 · API가 끊기지 않는다. 실패 0 측정은 4.6) |
 | `노드 3대` (잠깐) | 새 노드가 먼저 생기고 옛 노드가 나중에 없어진다 |
 | 노드 수 · 가용 영역 · 유형 | **Auto Mode가 고른다.** 남은 노드에 자리가 있으면 새 노드 없이 옮기기도 한다 → 노드가 1대가 되거나, 다른 가용 영역(2a)에 생길 수 있다. 모두 정상 |
@@ -357,14 +373,16 @@ bash infra/step4/eks/data-check.sh compare 전 노드교체후
 
 ```txt
 == 비교 전 → 노드교체후
-  같음   dynamodb iot_alert_history                   건수 ..    지문 xxxxxxxxxxxx
-  ...
+  같음   dynamodb iot_alert_history                   건수 56    지문 c4747df0c351
+  같음   dynamodb iot_anomalies                       건수 72    지문 ef935d43d9d1
+  같음   dynamodb iot_sensor_state                    건수 6     지문 7a8212fece5e
+  같음   dynamodb iot_thresholds                      건수 3     지문 ab0fa99a39a2
   같음   ebs verify-results                           vol-0b7699bb0e6d49d14 · 1Gi · 가용 영역 ap-northeast-2b
-  같음   파일 verify-20261124T042435Z.log               977 바이트 지문 xxxxxxxxxxxx
-  같음   파일 verify-20261124T......Z.log              .... 바이트 지문 xxxxxxxxxxxx
+  같음   파일 verify-20261124T042435Z.log               977 바이트 지문 c520a1ad172e
+  같음   파일 verify-20261124T063958Z.log              2817 바이트 지문 92f1c8a6c858
 
-  [전] 노드 i-0aaaaaaaaaaaaaaa1(ap-northeast-2b) i-0bbbbbbbbbbbbbbb2(ap-northeast-2b)
-  [노드교체후] 노드 i-0ccccccccccccccc3(ap-northeast-2x) i-0ddddddddddddddd4(ap-northeast-2x)
+  [전] 노드 i-03fcfef98fe842b6d(ap-northeast-2b) i-0e284c724d15592ed(ap-northeast-2b)
+  [노드교체후] 노드 i-010556080d28731d3(ap-northeast-2b) i-093a87bcc53ca7a76(ap-northeast-2b)
   ...
 
 데이터 그대로 (7개 같음)
@@ -382,7 +400,8 @@ bash infra/step4/eks/data-check.sh compare 전 노드교체후
 
 | 화면 | 볼 것 |
 | --- | --- |
-| EC2 > Instances (필터 `eks:eks-cluster-name = iot-eks`) | 옛 인스턴스 **Terminated**, 새 인스턴스 **Running** |
+| EKS > `iot-eks` > 컴퓨팅 > 노드 | 새 노드 2대(`i-0105...` · `i-093a...`) c5a.large · 온디맨드 · **Auto Mode** · `general-purpose` · 준비 완료 |
+| EC2 > Instances | (11/24 확인) Auto Mode가 만든 노드는 **EC2 인스턴스 화면에서 보이지 않았다** → EKS 노드 화면으로 본다 |
 | EC2 > Volumes > `vol-...`(4장 ID) | 같은 볼륨, Availability Zone **ap-northeast-2b**, 노드 교체 중 **In-use ↔ Available** (붙는 Pod가 없으면 Available) |
 
 ---
@@ -401,22 +420,24 @@ bash infra/step4/eks/data-check.sh compare 전 끝
 
 ```txt
 == 3/4 결과 (노드 · EBS 준비 1 ~ 3분 + 검증 10분 안팎)
-결과 파일: /results/verify-20261124T......Z.log (노드 i-0xxxxxxxxxxxxxxxx, uid 10001)
+결과 파일: /results/verify-20261124T080749Z.log (노드 i-093a87bcc53ca7a76, uid 10001)
 결과: 16개 중 16개 통과
 NAME           STATUS
-verify-xxxxx   Complete
+verify-gpc4m   Complete
 ...
 
 == 비교 전 → 끝
-  다름   dynamodb iot_alert_history                   건수 ..    지문 xxxxxxxxxxxx
-                                                      (전: 건수 ..    지문 xxxxxxxxxxxx)
-  다름   dynamodb iot_anomalies                       ...
-  다름   dynamodb iot_sensor_state                    ...
-  같음   dynamodb iot_thresholds                      건수 3     지문 xxxxxxxxxxxx
+  다름   dynamodb iot_alert_history                   건수 63    지문 1803d0208402
+                                                      (전: 건수 56    지문 c4747df0c351)
+  다름   dynamodb iot_anomalies                       건수 81    지문 35c9e8c347bc
+                                                      (전: 건수 72    지문 ef935d43d9d1)
+  다름   dynamodb iot_sensor_state                    건수 6     지문 7a3e4e83e46c
+                                                      (전: 건수 6     지문 7a8212fece5e)
+  같음   dynamodb iot_thresholds                      건수 3     지문 ab0fa99a39a2
   같음   ebs verify-results                           vol-0b7699bb0e6d49d14 · 1Gi · 가용 영역 ap-northeast-2b
-  같음   파일 verify-20261124T042435Z.log               977 바이트 지문 xxxxxxxxxxxx
-  같음   파일 verify-20261124T......Z.log              .... 바이트 지문 xxxxxxxxxxxx
-  새로   파일 verify-20261124T......Z.log              .... 바이트 지문 xxxxxxxxxxxx
+  같음   파일 verify-20261124T042435Z.log               977 바이트 지문 c520a1ad172e
+  같음   파일 verify-20261124T063958Z.log              2817 바이트 지문 92f1c8a6c858
+  새로   파일 verify-20261124T080749Z.log              2817 바이트 지문 edb6d4b23b3f
 
 다른 곳 3개 → 10장 (4.4 runbook)
 ```
@@ -466,7 +487,7 @@ bash infra/step4/eks/status.sh
 노드 (EC2)             2대  c5a.large c5a.large
 EBS (PV)               1개
 NAT 게이트웨이         2개
-로드밸런서             1개 application:k8s-iot-iotgw-xxxxxxxxxx:
+로드밸런서             1개 application:k8s-iot-iotgw-53a56e6d48
 탄력적 IP (NAT)        2개
 ```
 
@@ -524,17 +545,17 @@ NAT 게이트웨이         2개
 | DynamoDB | 4.3 verify까지의 데이터 | 그대로 + 7장 verify가 쓴 것 |
 | chart · release | 0.3.1 · REVISION 2 | **그대로** (4.4는 chart를 바꾸지 않는다) |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과 (11/24)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 2장 엔드포인트 ID · prefix list · 걸린 시간 | |
-| 3장 prefix list 대역 수 · DynamoDB 주소 · 거부 메시지 | |
-| 4장 테이블 건수 · 결과 파일 수 | |
-| 5장 다시 띄운 시간 (앱별) · 비교 | |
-| 6장 노드별 교체 시간 · 새 노드 수 · 가용 영역 · 비교 | |
-| 7장 verify 결과 · 비교 (`새로` 1개) | |
-| 9장 시간당 자원 | |
+| 실행 날짜 | 2026-11-24 (KST 16 ~ 17시) |
+| 2장 엔드포인트 ID · prefix list | `vpce-09af73b3cc39281a4` (Gateway, available), `pl-48a54021`, 사설 경로 테이블 2개 |
+| 3장 prefix list 대역 · DynamoDB 주소 · 거부 메시지 | 대역 **2개** (`35.71.109.0/24` · `52.94.6.0/24`), DynamoDB `35.71.109.0` **안**, `ep-allow-test` Count 3 · `ep-deny-test` **explicit deny in a VPC endpoint policy** |
+| 4장 테이블 건수 · 결과 파일 수 | thresholds 3 · sensor_state 6 · anomalies 72 · alert_history 56, 결과 파일 **2개** (977 · 2817바이트). 첫 시도는 SELinux로 `Permission denied` → 스크립트 수정 |
+| 5장 다시 띄운 시간 · 비교 | dashboard-api 23초 · sensor-worker 40초 · web 16초 (전체 1분 24초), 앱 Pod 6개 모두 새것, **7개 같음** |
+| 6장 노드 교체 시간 · 새 노드 · 비교 | 첫 노드 39초(새 노드 없이 옮김), 두 번째 1분 15초(새 노드 2대), 전체 **1분 59초**. 새 노드 2대 c5a.large · **둘 다 2b**, **7개 같음** (EBS 같은 볼륨) |
+| 7장 verify · 비교 | 새 노드 `i-093a87bcc53ca7a76`에서 **16개 중 16개 통과**. anomalies 72 → 81, alert_history 56 → 63, 옛 결과 파일 2개 같음, **새로 1개** (`080749Z`) |
+| 9장 시간당 자원 | 노드 2대 · EBS 1개 · NAT 2개 · 로드밸런서 1개 · 탄력적 IP 2개 → 4.3과 같다 (시간당 약 \$0.45) |
 
 다음 단계: **4.5 Secrets Manager** — 시뮬레이터(verify) 인증서를 Secrets Manager로 옮기고 Pod Identity로 가져온다.

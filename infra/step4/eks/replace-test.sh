@@ -15,7 +15,7 @@ el() { local s=$(( $(date +%s) - ${1:-$T0} )); printf '%dm%02ds' $((s / 60)) $((
 usage() { echo "사용: $0 pods | node [all]" >&2; exit 2; }
 
 pods_table() {
-  k get pods -n "$NS" -l app.kubernetes.io/part-of=iot --sort-by=.metadata.name \
+  k get pods -n "$NS" -l 'app.kubernetes.io/part-of=iot,!batch.kubernetes.io/job-name' --sort-by=.metadata.name \
     -o custom-columns='POD:.metadata.name,STATUS:.status.phase,NODE:.spec.nodeName,START:.status.startTime'
 }
 nodes_table() {
@@ -33,7 +33,8 @@ alb() {          # WSL → ALB /api/thresholds (4.3)
 pods() {
   say "1/3 지금 Pod"
   pods_table
-  mapfile -t old < <(k get pods -n "$NS" -l app.kubernetes.io/part-of=iot --no-headers -o custom-columns=N:.metadata.name)
+  # 앱 Pod만 (끝난 verify Job Pod는 Deployment가 아니라 다시 뜨지 않는다 → 11/24 첫 실행은 이것까지 세어 "남음 2개")
+  mapfile -t old < <(k get pods -n "$NS" -l 'app.kubernetes.io/part-of=iot,!batch.kubernetes.io/job-name' --no-headers -o custom-columns=N:.metadata.name)
 
   say "2/3 rollout restart (Deployment ${#DEPLOYS[@]}개, 롤링: 새 Pod가 Ready가 된 뒤 옛 Pod를 끈다)"
   for d in "${DEPLOYS[@]}"; do

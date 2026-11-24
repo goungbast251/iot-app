@@ -95,8 +95,11 @@ PL=$(aws ec2 describe-prefix-lists --filters "Name=prefix-list-name,Values=$DDB_
        --query 'PrefixLists[0].PrefixListId' --output text)
 echo "상태      $st · 주소 목록(prefix list) $PL"
 for r in "${RTBS[@]}"; do
-  g=$(aws ec2 describe-route-tables --route-table-ids "$r" \
-        --query "RouteTables[0].Routes[?DestinationPrefixListId=='$PL'].GatewayId | [0]" --output text)
+  for _ in $(seq 1 12); do      # 만든 직후에는 경로 줄이 늦게 보인다 (11/24 첫 실행: → None) → 최대 1분 기다린다
+    g=$(aws ec2 describe-route-tables --route-table-ids "$r" \
+          --query "RouteTables[0].Routes[?DestinationPrefixListId=='$PL'].GatewayId | [0]" --output text)
+    [ "$g" = "$ep" ] && break; sleep 5
+  done
   printf '경로      %-24s %s → %s\n' "$r" "$PL" "$g"
 done
 echo
