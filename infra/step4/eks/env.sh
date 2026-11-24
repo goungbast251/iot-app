@@ -7,6 +7,7 @@
 #   4.4: create-endpoints.sh · endpoint-check.sh · data-check.sh · replace-test.sh
 #   4.5: create-secret.sh · secret-check.sh
 #   4.6: zone-check.sh · failover-test.sh
+#   4.7: setup-metrics.sh · hpa-test.sh
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -86,6 +87,15 @@ ZONES=(ap-northeast-2a ap-northeast-2b)     # 4.1 VPC 사설 서브넷 2개
 FAILOVER_ZONE="ap-northeast-2a"            # failover-test.sh 기본: 이 영역의 노드 하나를 지운다 (EBS verify-results 는 2b)
 LOAD_PATHS=(/ /api/thresholds)             # WSL → ALB 로 계속 부를 경로 (web · dashboard-api)
 LOAD_GAP=0.2                               # 경로마다 요청 간격(초) → 경로 2개 = 초당 약 10번
+
+# 4.7 자동 확장 (dashboard-api HPA + Auto Mode 노드)
+METRICS_ADDON="metrics-server"             # EKS 추가 기능 (커뮤니티). kubectl top · HPA 의 CPU 사용량
+HPA_APP="dashboard-api"                    # chart hpa.dashboardApi (CPU 60%, 2 ~ 10개)
+LOAD_JOB="load-dashboard"                  # 부하 Job: 클러스터 안에서 Service로 직접 (ALB · 허용 IP와 관계없음)
+LOAD_URL="http://dashboard-api.iot.svc:8000/api/thresholds"
+LOAD_PODS=${LOAD_PODS:-4}                  # 부하 Pod 수
+LOAD_THREADS=${LOAD_THREADS:-8}            # Pod마다 동시에 보내는 요청 수
+LOAD_SECONDS=${LOAD_SECONDS:-480}          # 부하 시간 (8분)
 
 say() { printf '\n== %s\n' "$*"; }
 k() { kubectl --context "$CTX" "$@"; }
