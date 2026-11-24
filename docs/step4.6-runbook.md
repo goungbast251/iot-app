@@ -4,7 +4,7 @@
 
 | 이번에 하는 것 | 결과 |
 | --- | --- |
-| chart 수정 (iot-manifests) | `spread.zone: true` → 앱마다 2a · 2b에 1개씩. preStop **15초**, ALB 해제 대기 **20초** · 상태 확인 **5초마다 2번**. **EC2 렌더링은 그대로**. chart **0.5.0** |
+| chart 수정 (iot-manifests) | `spread.zone: true` → 앱마다 2a · 2b에 1개씩. preStop **15초**, ALB 해제 대기 **20초** · 상태 확인 **5초마다 2번**. **EC2 렌더링은 그대로**. chart **0.5.1** |
 | `deploy.sh` | Pod가 다시 뜨면서 Auto Mode가 **2a에 노드를 만든다** |
 | `zone-check.sh` | 앱 3개 모두 **2a 1개 · 2b 1개**, ALB 대상이 **두 영역에 healthy**, 해제 대기 **20초** |
 | `failover-test.sh` | 초당 약 10번 요청하는 동안 2a 노드를 지운다 → **요청 실패 0** |
@@ -47,7 +47,7 @@ ls infra/step4/eks
 | 항목 | 확인 (WSL) | 이렇게 나오면 됨 |
 | --- | --- | --- |
 | 최신 코드 | `ls infra/step4/eks` | 4.5 파일과 **`failover-test.sh  zone-check.sh`** |
-| 최신 chart | `grep -A1 '^spread:' ../iot-manifests/charts/iot-app/values-eks.yaml` | **`zone: true`** (커밋 `7b1b34c`) |
+| 최신 chart | `grep -A1 '^spread:' ../iot-manifests/charts/iot-app/values-eks.yaml` | **`zone: true`** (커밋 `94440ba`) |
 | 4.5 끝 상태 | `kubectl --context iot-eks get deploy -n iot` | 3개 모두 **`2/2`** |
 | 지금 노드 영역 | `kubectl --context iot-eks get nodes -L topology.kubernetes.io/zone` | 4.4 뒤라면 **둘 다 `ap-northeast-2b`** (2장에서 바뀐다) |
 | verify가 돌고 있지 않은지 | `kubectl --context iot-eks get pods -n iot -l app.kubernetes.io/name=verify` | **`Running` 없음** |
@@ -74,6 +74,7 @@ ls infra/step4/eks
 | 정한 값 | 이유 |
 | --- | --- |
 | 영역 분산 **반드시** (`DoNotSchedule`) | 앱마다 2a · 2b에 1개씩. 노드가 한쪽에만 있으면 Auto Mode가 다른 영역에 노드를 만든다. `ScheduleAnyway`(되도록)는 한쪽에 몰려도 띄워서 영역 장애에 약하다 |
+| **`minDomains: 2`** (영역 2개로 센다) | 스케줄러는 **지금 노드가 있는 영역만** 센다. 노드가 2b에만 있으면 영역이 하나라 Pod를 모두 2b에 놓아도 규칙을 지킨 것이 된다 (11/24 0.5.0 첫 배포가 그랬다). `minDomains: 2` 면 두 번째 Pod를 2b에 못 놓아 `Pending` → Auto Mode가 2a에 노드를 만든다 |
 | `spread.zone` 값으로 (EKS만 `true`) | EC2 개발 클러스터 3대는 영역 하나다. EC2 렌더링은 4.6 전과 **한 줄도 다르지 않다** |
 | preStop **2초 → 15초** (dashboard-api · web) | Pod가 끝남 표시를 받아도 ALB가 대상에서 빼기까지 몇 초 ~ 10초 걸린다. 그동안 앱이 꺼져 있으면 502가 난다. EC2 Envoy는 같은 클러스터 안이라 2초면 됐다. sensor-worker는 요청을 받지 않아 그대로 |
 | ALB 해제 대기 **300초 → 20초** | ALB가 대상을 뺀 뒤 하던 요청을 마치기를 기다리는 시간. 기본 300초면 노드 교체 · 배포가 5분씩 늘어진다. preStop(15초)보다 조금 길게 |
@@ -90,7 +91,7 @@ ls infra/step4/eks
 bash infra/step4/eks/deploy.sh
 ```
 
-**이렇게 보이면 성공** — **`STATUS: deployed`**, 차트 **`iot-app-0.5.0`**, 3개 모두 **READY 2**, 노드에 **`ap-northeast-2a`가 생겼다**:
+**이렇게 보이면 성공** — **`STATUS: deployed`**, 차트 **`iot-app-0.5.1`**, 3개 모두 **READY 2**, 노드에 **`ap-northeast-2a`가 생겼다**:
 
 ```txt
 == 4/5 helm upgrade --install iot (3 ~ 10분: 노드가 생기고 Pod가 Ready가 될 때까지)
@@ -109,7 +110,7 @@ web             2       2      ...
   i-0c1d2e3f4a5b6c7d8    Ready   c5a.large    ap-northeast-2a   general-purpose
 
 REVISION  UPDATED                   STATUS    CHART          APP VERSION  DESCRIPTION
-4         Tue Nov 24 19:10:00 2026  deployed  iot-app-0.5.0  eeb9afa      iot-manifests@7b1b34c (eks)
+4         Tue Nov 24 19:10:00 2026  deployed  iot-app-0.5.1  eeb9afa      iot-manifests@94440ba (eks)
 ```
 
 | 보이는 것 | 뜻 |
@@ -155,7 +156,7 @@ bash infra/step4/eks/zone-check.sh
 | --- | --- |
 | `됨 ... 2a 1개 · 2b 1개` | 분산 규칙대로 나뉘었다. 끝의 5글자는 Pod 이름 끝 |
 | 대상이 두 영역에 `healthy` | ALB가 두 영역의 Pod에 모두 보낸다. 한쪽이 빠져도 다른 쪽이 받는다 |
-| `해제 대기 20초 · 5초마다 2번` | chart 0.5.0의 TargetGroupConfiguration이 ALB에 반영됐다 |
+| `해제 대기 20초 · 5초마다 2번` | chart 0.5.1의 TargetGroupConfiguration이 ALB에 반영됐다 |
 
 콘솔 (그림을 남긴다):
 
@@ -294,8 +295,9 @@ bash infra/step4/eks/status.sh
 | 증상 | 원인 | 해결 |
 | --- | --- | --- |
 | 2장 `deployed` 가 10분 넘게 안 나옴 · Pod `Pending` (`didn't match pod topology spread constraints`) | 2a 노드가 아직 안 생겼다 | 몇 분 기다린다. 계속이면 `kubectl --context iot-eks get nodeclaims`, `kubectl --context iot-eks get events -n iot --sort-by=.lastTimestamp \| tail -n 20` |
+| 2장 노드가 **둘 다 2b**, Pod도 모두 2b (3장 `안 됨 ... 2a 0개`) | chart 0.5.0 (`minDomains` 없음). 노드가 한 영역에만 있으면 그 영역 하나로 센다 | `git -C ../iot-manifests pull` (0.5.1) → `deploy.sh` 다시 |
 | 2장 `TargetGroupConfiguration` 오류 (`healthCheckTimeout`) | 상태 확인 시간 초과가 간격보다 길다 | chart 값 확인 (시간 초과 3 < 간격 5) |
-| 3장 `해제 대기가 20초가 아니다` | chart 0.5.0이 배포되지 않았다 · 반영이 늦다 | 2장 차트 `iot-app-0.5.0` 확인, 1 ~ 2분 뒤 다시 |
+| 3장 `해제 대기가 20초가 아니다` | chart 0.5.1이 배포되지 않았다 · 반영이 늦다 | 2장 차트 `iot-app-0.5.1` 확인, 1 ~ 2분 뒤 다시 |
 | 3장 `안 됨 ... 2a 0개` | 노드가 아직 2b에만 있다 · 옛 Pod가 남았다 | 5장 "다시 나누기" |
 | 3장 `안 됨 2a 에 healthy 대상이 없다` | 새 Pod가 상태 확인을 통과하는 중 | 10 ~ 20초 뒤 다시 |
 | 4장 1/4 `WSL → ALB / 가 000 이다` · `403` | 내 공인 IP가 바뀌어 ALB 허용 IP 밖 | `deploy.sh` 다시 (허용 IP를 지금 IP로) |
@@ -327,7 +329,7 @@ bash infra/step4/eks/status.sh
 | 노드 | 2대 (둘 다 2b) | **2대 (2a · 2b)** |
 | 앱 Pod 분산 | 노드마다 1개 | 노드마다 1개 + **영역마다 1개** |
 | preStop · ALB 대상 그룹 | 2초 · 해제 대기 300초 · 15초 × 5 | **15초 · 20초 · 5초 × 2** |
-| release chart | 0.3.1 (4.5는 release를 바꾸지 않았다) | **0.5.0** (REVISION +1) |
+| release chart | 0.3.1 (4.5는 release를 바꾸지 않았다) | **0.5.1** (REVISION +1) |
 | DynamoDB · EBS · 비밀 | 4.5 끝 | **그대로** (EBS는 2b) |
 
 ### 실제 실행 결과 (실행 후 채움)
