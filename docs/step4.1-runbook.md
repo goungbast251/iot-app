@@ -14,7 +14,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 9. 문제 해결에서 같은 증상을 찾는다.
 - **이번 단계부터 EKS는 켜 둔다** (4.x 동안). EKS는 정지 기능이 없어 시간당 요금이 계속 나간다 → 8장에서 상태와 요금을 확인한다. **EC2 개발 클러스터는 정지 상태로 둔다** (앱은 한 클러스터에서만 돌린다).
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** 스크립트는 정적 검사(shellcheck)와 가짜 aws · kubectl로 흐름만 확인했다. 실제 결과는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> **이 문서의 출력은 11/24 실제 실행 결과다** (화면 그림과 같다). 결과는 10장 끝 표에 모았다.<br />
 > 계정 ID(`111122223333`) · 리소스 ID · 노드 이름 · 인스턴스 유형 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.**
 
@@ -98,11 +98,11 @@ bash infra/step4/eks/install-tools.sh
 source ~/.bashrc
 ```
 
-**이렇게 보이면 성공** — **`설치`**(또는 `있음`) 2개, 마지막에 `kubectl` **v1.36.x** · `helm` **v4.3.1**:
+**이렇게 보이면 성공** — **`설치`**(또는 `있음`) 2개, 마지막에 `kubectl` **v1.36.x** · `helm` **v4.3.1**. 실제(11/24):
 
 ```txt
 == 1/3 kubectl 1.36
-설치      kubectl v1.36.x (sha256 확인)
+설치      kubectl v1.36.6 (sha256 확인)
 
 == 2/3 helm v4.3.1
 설치      helm v4.3.1 (sha256 확인)
@@ -110,8 +110,8 @@ source ~/.bashrc
 == 3/3 PATH
 추가      ~/.bashrc 에 ~/.local/bin (새 터미널부터 적용)
 
-Client Version: v1.36.x
-v4.3.1+g...
+Client Version: v1.36.6
+v4.3.1+gc0d08d0
 지금 터미널에도 쓰려면: source ~/.bashrc
 ```
 
@@ -130,17 +130,17 @@ v4.3.1+g...
 bash infra/step4/eks/check-before.sh
 ```
 
-**이렇게 보이면 성공** — 도구 3개 **됨**, 한도 2개 **됨**, 이름 4개 **없음**, 마지막 **`점검 통과`**:
+**이렇게 보이면 성공** — 도구 3개 **됨**, 한도 2개 **됨**, 이름 4개 **없음**, 마지막 **`점검 통과`**. 실제(11/24):
 
 ```txt
 == 1/3 도구
-됨     aws CLI 2.x.x                  2.22.0 이상 (EKS Auto Mode 옵션 있음)
-됨     kubectl                        Client Version: v1.36.x
-됨     helm                           v4.3.1+g...
+됨     aws CLI 2.40.0                 2.22.0 이상 (EKS Auto Mode 옵션 있음)
+됨     kubectl                        Client Version: v1.36.6
+됨     helm                           v4.3.1+gc0d08d0
 
 == 2/3 계정 한도 (리전 ap-northeast-2)
 계정 111122223333
-됨     VPC 2 / 한도 5                 +1 (iot-step4-vpc) 가능
+됨     VPC 1 / 한도 5                 +1 (iot-step4-vpc) 가능
 됨     탄력적 IP 0 / 한도 5           +2 (NAT 2개) 가능
 
 == 3/3 이름 충돌 (있으면 create-eks.sh가 그대로 이어서 쓴다)
@@ -154,7 +154,7 @@ bash infra/step4/eks/check-before.sh
 
 | 보이는 것 | 뜻 |
 | --- | --- |
-| VPC `2` | 기본 VPC + step3 VPC. EKS VPC가 하나 더 생긴다 |
+| VPC `1` | 지금 있는 VPC (step3 VPC). 기본 VPC가 있는 계정이면 2로 나온다. EKS VPC가 하나 더 생긴다 |
 | 탄력적 IP | NAT 게이트웨이 2개가 하나씩 쓴다 (step3 EC2는 탄력적 IP가 아니라 자동 공인 IP) |
 | 이름 `없음` | 처음 만든다. 중간에 끊겨 다시 실행하면 `있음` · `CREATE_COMPLETE` · `ACTIVE`가 나오고 `create-eks.sh`가 이어서 한다 |
 
@@ -168,7 +168,7 @@ bash infra/step4/eks/check-before.sh
 bash infra/step4/eks/create-eks.sh
 ```
 
-**이렇게 보이면 성공** — 역할 2개 **만듦**, VPC **`CREATE_COMPLETE`** · 공용 2 · 사설 2, 클러스터 표 **`ACTIVE` · `1.36` · autoMode `True` · alb `True` · ebs `True` · `STANDARD`**, 마지막에 `kubectl`이 응답:
+**이렇게 보이면 성공** — 역할 2개 **만듦**, VPC **`CREATE_COMPLETE`** · 공용 2 · 사설 2, 클러스터 표 **`ACTIVE` · `1.36` · autoMode `True` · alb `True` · ebs `True` · `STANDARD`**, 마지막에 `kubectl`이 응답. 실제(11/24):
 
 ```txt
 계정 111122223333 · 리전 ap-northeast-2 · 클러스터 iot-eks (1.36)
@@ -177,7 +177,7 @@ bash infra/step4/eks/create-eks.sh
 만듦      iot-step4-eks-cluster-role
           + AmazonEKSClusterPolicy
           + AmazonEKSComputePolicy
-          + AmazonEKSBlockStoragePolicy(V2)
+          + AmazonEKSBlockStoragePolicyV2
           + AmazonEKSLoadBalancingPolicy
           + AmazonEKSNetworkingPolicy
 만듦      iot-step4-eks-node-role
@@ -186,16 +186,18 @@ bash infra/step4/eks/create-eks.sh
 
 == 2/4 VPC 스택 iot-step4-vpc (3 ~ 5분)
 만드는 중 ... (NAT 게이트웨이 2개가 가장 오래 걸린다)
-CREATE_COMPLETE (4m..s)  VPC vpc-0123456789abcdef0
-  10.0.0.0/18     ap-northeast-2a   공용(elb)          subnet-...
-  10.0.128.0/18   ap-northeast-2a   사설(internal-elb) subnet-...
-  10.0.192.0/18   ap-northeast-2b   사설(internal-elb) subnet-...
-  10.0.64.0/18    ap-northeast-2b   공용(elb)          subnet-...
+CREATE_COMPLETE (2m59s)  VPC vpc-04db11a86aedfc887
+  10.0.0.0/18     ap-northeast-2a   공용(elb)          subnet-06c6f458bf2f4178d
+  10.0.128.0/18   ap-northeast-2a   사설(internal-elb) subnet-006794fbd2c227204
+  10.0.192.0/18   ap-northeast-2b   사설(internal-elb) subnet-04cb2887e7d5f7936
+  10.0.64.0/18    ap-northeast-2b   공용(elb)          subnet-017d1d1fcd2c46cfa
 
 == 3/4 클러스터 iot-eks (10 ~ 15분)
 만드는 중 ...
-  4m..s  CREATING
+  3m10s  CREATING
+  4m08s  CREATING
   ...
+  15m03s  CREATING
 ----------------------------------------------------------------------------------
 |                                 DescribeCluster                                |
 +------+-----------+-------+-------------------------+---------+-----------+------+
@@ -203,17 +205,17 @@ CREATE_COMPLETE (4m..s)  VPC vpc-0123456789abcdef0
 +------+-----------+-------+-------------------------+---------+-----------+------+
 | True |  True     |  True |  general-purpose,system |  ACTIVE |  STANDARD | 1.36 |
 +------+-----------+-------+-------------------------+---------+-----------+------+
-ACTIVE (1xm..s)
+ACTIVE (16m04s)
 
 == 4/4 WSL kubeconfig (context iot-eks) → 접속 확인
 context   iot-eks (arn:aws:eks:ap-northeast-2:111122223333:cluster/iot-eks)
 No resources found
 No resources found
 NAME              NODECLASS   NODES   READY   AGE
-general-purpose   default     0       True    ..m
-system            default     0       True    ..m
+general-purpose   default     0       True    2m3s
+system            default     0       True    2m3s
 
-끝 (1xm..s). 노드가 없거나 1대여도 정상이다 → 6장 node-test.sh 에서 노드가 생기는 것을 본다
+끝 (16m10s). 노드가 없거나 1대여도 정상이다 → 6장 node-test.sh 에서 노드가 생기는 것을 본다
 ```
 
 | 단계 | 하는 일 | 보이는 것의 뜻 |
@@ -241,6 +243,16 @@ system            default     0       True    ..m
 | EKS > `iot-eks` > Networking | VPC `iot-step4-vpc`, 서브넷 2개(사설), API 엔드포인트 **Public and private** |
 | CloudFormation > Stacks > `iot-step4-vpc` > Resources | VPC · 서브넷 4 · NAT 2 · EIP 2 · 라우트 테이블 |
 
+실제(11/24) 콘솔에서 본 것:
+
+| 화면 | 실제 값 | 뜻 |
+| --- | --- | --- |
+| 클러스터 정보 | 활성 · 1.36 · **2027년 8월 2일까지 표준 지원** · 플랫폼 eks.19 | 표준 지원이 끝나기 전에 업그레이드하면 연장 지원 요금이 없다 |
+| 클러스터 구성 | EKS 자율 모드 **활성화됨**, 노드 IAM 역할 `iot-step4-eks-node-role`, 인증 모드 **EKS API**, 삭제 방지 비활성화 | 삭제 방지가 꺼져 있어 4.9에서 바로 지울 수 있다 |
+| 노드 구성 | 노드 풀 `general-purpose` · `system` (내장, 준비 완료), 노드 클래스 `default` | 노드는 아직 0대 |
+| 네트워킹 | 서브넷 2개(사설), **서비스 IPv4 범위 `172.20.0.0/16`**, 엔드포인트 **퍼블릭 및 프라이빗**(허용 `0.0.0.0/0`), **Gateway API CRD 관리: 비관리형** | 서비스 주소는 step3 `10.96.0.0/12`과 다르다. API 엔드포인트는 어디서든 열리지만 IAM 인증이 있어야 들어온다. Gateway API는 4.2에서 관리형으로 바꾼다 |
+| CloudFormation | 리소스 22개 모두 `CREATE_COMPLETE` (NAT 2 · EIP 2 · IGW · 라우트 등) | |
+
 ---
 
 ## 6. 노드가 저절로 생기는지 (`node-test.sh`)
@@ -251,30 +263,36 @@ ECR의 `iot-simulator` 이미지로 **대기만 하는 Pod 2개**를 배포한�
 bash infra/step4/eks/node-test.sh
 ```
 
-**이렇게 보이면 성공** — Pod가 `Pending` → **`Running Running`**, 노드가 **새로 생기고**(NODEPOOL `general-purpose`), Pod IP가 **`10.0.x.x`(VPC 주소)**, 이벤트에 **`Pulled` ... `dkr.ecr`**:
+**이렇게 보이면 성공** — Pod가 `Pending` → **`Running Running`**, 노드가 **새로 생기고**(NODEPOOL `general-purpose`), Pod IP가 **`10.0.x.x`(VPC 주소)**, 이벤트에 **`Pulled` ... `dkr.ecr`**. 실제(11/24):
 
 ```txt
 == 1/4 지금 노드 (Pod가 없으면 0 ~ 1대)
   NAME                   STATUS  TYPE         ZONE              NODEPOOL
+No resources found
 
 == 2/4 테스트 Pod 2개 배포 (111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa)
 배포함 → Pod가 Pending이면 Auto Mode가 노드를 만든다 (1 ~ 3분)
-  0m00s  Pod: Pending Pending
-  0m15s  Pod: Pending Pending
-  ...
-  1m..s  Pod: Running Running
+  0m09s  Pod: Pending Pending
+  0m27s  Pod: Pending Pending
+  0m44s  Pod: Pending Pending
+  1m02s  Pod: Running Running
 
-== 3/4 결과 (1m..s)
+== 3/4 결과 (1m02s)
   NAME                   STATUS  TYPE         ZONE              NODEPOOL
-  i-0123456789abcdef0    Ready   c6a.large    ap-northeast-2a   general-purpose
+  i-02149491f8babb2ae    Ready   c5a.large    ap-northeast-2b   general-purpose
 
 POD                         STATUS    NODE                  IP
-node-test-xxxxxxxxxx-aaaaa  Running   i-0123456789abcdef0   10.0.1xx.xx
-node-test-xxxxxxxxxx-bbbbb  Running   i-0123456789abcdef0   10.0.1xx.xx
+node-test-8587fc8d7-4w7hx   Running   i-02149491f8babb2ae   10.0.198.33
+node-test-8587fc8d7-d5ts5   Running   i-02149491f8babb2ae   10.0.198.32
 
 이벤트 (노드 생성 → 배치 → ECR에서 받기):
-  Nominated         Pod should schedule on: nodeclaim/general-purpose-xxxxx
-  Scheduled         Successfully assigned iot-node-test/node-test-... to i-0123456789abcdef0
+  Nominated         Pod should schedule on: nodeclaim/general-purpose-dq65r
+  Nominated         Pod should schedule on: nodeclaim/general-purpose-dq65r
+  FailedScheduling  no nodes available to schedule pods
+  FailedScheduling  no nodes available to schedule pods
+  Scheduled         Successfully assigned iot-node-test/node-test-8587fc8d7-4w7hx to i-02149491f8babb2ae
+  Scheduled         Successfully assigned iot-node-test/node-test-8587fc8d7-d5ts5 to i-02149491f8babb2ae
+  Pulled            Successfully pulled image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa"
   Pulled            Successfully pulled image "111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa"
 
 == 4/4 테스트 지우기
@@ -289,6 +307,8 @@ node-test-xxxxxxxxxx-bbbbb  Running   i-0123456789abcdef0   10.0.1xx.xx
 | `Pulled ... dkr.ecr` | 노드 역할의 `AmazonEC2ContainerRegistryPullOnly`로 **설정 없이** 받는다 | 노드 역할 + `ecr-credential-provider` 설치 · kubelet 설정 (4.0.3) |
 | Pod IP `10.0.x.x` | Pod가 **VPC 주소**를 받는다 (VPC CNI 내장) | Calico 오버레이 `10.244.x.x` (3.4) |
 | 지운 뒤 노드가 줄어듦 | 쓰지 않는 노드는 Auto Mode가 정리한다 → 요금도 줄어든다 | 노드는 직접 `stop-step.sh`로 정지 |
+| `FailedScheduling no nodes available` 2줄 | 노드가 아직 준비되기 전에 스케줄러가 남긴 기록. 바로 앞 `Nominated`(Auto Mode가 만들 노드 `general-purpose-dq65r`에 놓일 예정)과 함께 보면 **정상 흐름**이다 | - |
+| 실제: `c5a.large` · `ap-northeast-2b` · `10.0.198.x` | Pod 요청 500m · 512Mi에 맞춰 2 vCPU짜리 노드 1대, Pod IP는 2b의 사설 서브넷(`10.0.192.0/18`) 주소 | - |
 
 > 노드 이름이 `i-...`(EC2 인스턴스 ID)다. Auto Mode 노드에는 **SSH로 접속할 수 없고**(읽기 전용 OS), 최대 21일마다 새 노드로 교체된다. 노드에 들어가서 고치는 대신 `kubectl logs` · `describe`로 본다.
 
@@ -332,12 +352,12 @@ EKS는 4.x 동안 켜 둔다. 시간당 요금이 나가는 자원은 이 명령
 bash infra/step4/eks/status.sh
 ```
 
-**이렇게 보이면 성공** — 클러스터 **`ACTIVE 1.36`**, NAT **2개**, 탄력적 IP **2개**, 로드밸런서 **0개**(4.3 전), 노드는 6장 뒤 몇 분 지나면 **0개**로 줄어든다:
+**이렇게 보이면 성공** — 클러스터 **`ACTIVE 1.36`**, NAT **2개**, 탄력적 IP **2개**, 로드밸런서 **0개**(4.3 전), 노드는 6장 뒤 몇 분 지나면 **0개**로 줄어든다. 실제(11/24):
 
 ```txt
 == 클러스터
 iot-eks                ACTIVE	1.36
-iot-step4-vpc          vpc-0123456789abcdef0
+iot-step4-vpc          vpc-04db11a86aedfc887
 
 == 시간당 요금이 나가는 자원
 노드 (EC2)             0대
@@ -401,16 +421,18 @@ NAT 게이트웨이         2개
 | EC2 개발 클러스터 | 정지 | 정지 (그대로) |
 | 앱 | EC2 release `iot` REVISION 7 | 그대로 (EKS에는 4.3에서) |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과 (11/24)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 3장 aws CLI · 한도 | |
-| 4장 VPC 걸린 시간 · 클러스터 걸린 시간 | |
-| 4장 클러스터 표 | |
-| 6장 노드 생성까지 시간 · 인스턴스 유형 · 가용 영역 | |
-| 6장 Pod IP · ECR Pulled | |
-| 8장 시간당 자원 | |
+| 실행 날짜 | 2026-11-24 (KST 10 ~ 11시) |
+| 2장 도구 | kubectl **v1.36.6** · helm **v4.3.1** (sha256 확인) |
+| 3장 aws CLI · 한도 | aws CLI **2.40.0**, VPC 1/5 · 탄력적 IP 0/5, 이름 충돌 없음 → **점검 통과** |
+| 4장 VPC 걸린 시간 · 클러스터 걸린 시간 | VPC **2분 59초**, 클러스터 약 **13분** (전체 16분 10초) |
+| 4장 클러스터 표 | **ACTIVE · 1.36 · autoMode/alb/ebs True · STANDARD**, 노드 풀 2개 · 노드 0대 |
+| 5장 콘솔 | 표준 지원 2027-08-02까지, 서비스 범위 172.20.0.0/16, Gateway API CRD **비관리형**(4.2에서 변경), 스택 리소스 22개 |
+| 6장 노드 생성까지 시간 · 인스턴스 유형 · 가용 영역 | **1분 2초**, **c5a.large**, **ap-northeast-2b** (노드 0 → 1) |
+| 6장 Pod IP · ECR Pulled | **10.0.198.32 · .33** (VPC 주소), ECR `iot-simulator:eeb9afa` **Pulled 2번** |
+| 8장 시간당 자원 | 노드 **0대**(테스트 뒤 정리됨), EBS 0, NAT 2, 로드밸런서 0, 탄력적 IP 2 |
 
 다음 단계: **4.2 클러스터 기본 설정** — StorageClass `ebs`, Gateway API(관리형) · GatewayClass, 기존 AWS 자원에 대한 Pod Identity.
