@@ -14,7 +14,7 @@ verify Job(시뮬레이터)이 쓰는 **IoT 장치 인증서 3개**(CA · 인증
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 8. 문제 해결에서 같은 증상을 찾는다.
 - 비밀 1개는 **월 약 \$0.40**이다 → 7장. 비밀 **값은 화면에 나오지 않는다** (지문만). **EC2 개발 클러스터는 정지 상태 그대로.**
 
-> **아직 실제 결과가 아니다.** 출력은 스크립트와 가짜 aws · kubectl로 만든 예시다. 실제로 실행한 뒤 9장 "실제 실행 결과"를 채운다.<br />
+> **각 장의 출력은 실행 전에 만든 예시다.** 11/24 실제 결과는 9장 "실제 실행 결과"에 있다 (verify 16/16).<br />
 > 계정 ID(`111122223333`) · ARN 끝 6글자 · 버전 ID · 지문 · 노드 이름 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다** (2장 ARN · 3장 거부 메시지에 나온다). 콘솔의 **"Retrieve secret value"는 누르지 않는다** (개인키가 화면에 나온다).
 
@@ -345,16 +345,16 @@ verify-x7k2p-abcde   0/1     Completed   0          12m
 | chart | 0.3.1 | **0.4.0** (verify Job만 바뀐다. 앱 release는 **그대로** = verify Job은 release 밖에서 렌더링) |
 | 앱 Pod · 노드 · 엔드포인트 · EBS | 4.4 끝 | **그대로** |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과 (11/24)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 2장 비밀 ARN 끝 6글자 · 연결 ID | |
-| 3장 지문 비교 · SA verify / dashboard-api | |
-| 4장 `check-cluster.sh` 3/5 · 4/5 | |
-| 5장 verify 결과 · 노드 · 결과 파일 | |
-| 5장 CloudTrail `GetSecretValue` 건수 · User name | |
-| 7장 시간당 자원 (`status.sh`) | |
+| 실행 날짜 | 2026-11-24 (KST 17시 40분 ~ 18시) |
+| 2장 비밀 ARN 끝 6글자 · 연결 ID | `m9r3JG`, 연결 `a-o25slp50ddab2o1l5`, 지문 ca `2c43952ee9e0` · cert `eeacb1b286bb` · key `469e893d1d23` |
+| 3장 지문 비교 · SA verify / dashboard-api | 지문 **같음 3개**, SA verify **성공** (VersionId `38796d64-...`), SA dashboard-api **AccessDeniedException** → 통과 |
+| 4장 `check-cluster.sh` 3/5 · 4/5 | `create-app-config.sh` Secret **안 만듦**, 3/5 verify 인증서 Secrets Manager · Secret 없음, 4/5 연결 `iot/verify → iot-step4-verify-role` → **4.2 확인 통과** |
+| 5장 verify 결과 · 노드 · 결과 파일 | **인증서 3개 받음 → 16개 중 16개 통과** (`verify-kmt2p`, 약 3분 30초), 노드 `i-093a87bcc53ca7a76`(2b), `verify-20261124T084632Z.log` |
+| 5장 CloudTrail `GetSecretValue` 건수 · User name | 4건: 17:44:18 내 IAM 사용자(secret-check 지문), 17:44:28 · 17:44:30 `eks-iot-eks-sm-test-...`(성공 · 거부), 17:46:31 `eks-iot-eks-verify-...`(init container) |
+| 7장 시간당 자원 (`status.sh`) | 4.4와 같다 (노드 2대 · EBS 1 · NAT 2 · ALB 1) + 비밀 1개 |
 
 다음 단계: **4.6 가용 영역 분산** — Pod를 가용 영역 2개에 나눠 두고, 노드 하나가 빠져도 요청 실패 0인지 확인한다.
