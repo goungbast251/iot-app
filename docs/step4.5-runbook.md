@@ -355,6 +355,6 @@ verify-x7k2p-abcde   0/1     Completed   0          12m
 | 4장 `check-cluster.sh` 3/5 · 4/5 | `create-app-config.sh` Secret **안 만듦**, 3/5 verify 인증서 Secrets Manager · Secret 없음, 4/5 연결 `iot/verify → iot-step4-verify-role` → **4.2 확인 통과** |
 | 5장 verify 결과 · 노드 · 결과 파일 | **인증서 3개 받음 → 16개 중 16개 통과** (`verify-kmt2p`, 약 3분 30초), 노드 `i-093a87bcc53ca7a76`(2b), `verify-20261124T084632Z.log` |
 | 5장 CloudTrail `GetSecretValue` 건수 · User name | 4건: 17:44:18 내 IAM 사용자(secret-check 지문), 17:44:28 · 17:44:30 `eks-iot-eks-sm-test-...`(성공 · 거부), 17:46:31 `eks-iot-eks-verify-...`(init container) |
-| 7장 시간당 자원 (`status.sh`) | 4.4와 같다 (노드 2대 · EBS 1 · NAT 2 · ALB 1) + 비밀 1개 |
+| 7장 시간당 자원 (`status.sh`) | 4.5에서 늘어난 자원은 비밀 1개 (월 약 \$0.40). 노드 · EBS · NAT · ALB는 4.4와 같다 |
 
 다음 단계: **4.6 가용 영역 분산** — Pod를 가용 영역 2개에 나눠 두고, 노드 하나가 빠져도 요청 실패 0인지 확인한다.
