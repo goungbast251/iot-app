@@ -1,6 +1,8 @@
 # shellcheck shell=bash disable=SC2034  # 변수는 이 파일을 source 하는 스크립트가 쓴다
 # step4 EKS 스크립트가 함께 읽는 설정. 직접 실행하지 않는다
 #   4.1: check-before.sh · install-tools.sh · create-eks.sh · node-test.sh · status.sh
+#   4.2: setup-storage.sh · setup-gateway.sh · create-app-config.sh · create-pod-identity.sh
+#        pod-identity-test.sh · check-cluster.sh
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -40,6 +42,18 @@ NODE_POLICIES=(AmazonEKSWorkerNodeMinimalPolicy AmazonEC2ContainerRegistryPullOn
 # WSL 도구 (sudo 없이 ~/.local/bin)
 BIN_DIR="$HOME/.local/bin"
 HELM_VERSION="v4.3.1"         # cp와 같은 버전 (3.13)
+
+# 4.2 클러스터 기본 설정
+NS="iot"                      # 앱 namespace (chart 릴리스도 여기에)
+SC_NAME="ebs"                 # StorageClass (기본 클래스로 표시, chart 밖)
+GATEWAY_CLASS="eks"           # GatewayClass (클러스터 단위라 chart 밖)
+GATEWAY_CONTROLLER="eks.amazonaws.com/gateway-alb"
+# Pod Identity: AWS를 부르는 앱만 (verify = MQTT 인증서 + HTTP, web = nginx → 연결하지 않는다)
+POD_ID_APPS=(sensor-worker dashboard-api)
+app_role() { echo "iot-step4-$1-role"; }
+STEP3_IAM_DIR="$EKS_DIR/../../step3/aws/iam"   # 권한 = step3 정책 그대로 (최소 권한)
+STEP3_STATE="$HOME/.iot-step3"                 # 인증서 · 계정 값 (step3.5 create-resources.sh 가 만듦)
+AWS_CLI_IMAGE="public.ecr.aws/aws-cli/aws-cli:2.40.3"   # 강의 lab과 같은 이미지 (Pod Identity는 2.15.0 이상)
 
 say() { printf '\n== %s\n' "$*"; }
 k() { kubectl --context "$CTX" "$@"; }

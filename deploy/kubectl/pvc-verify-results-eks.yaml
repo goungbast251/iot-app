@@ -1,0 +1,22 @@
+# step4.2 verify 결과 보관용 PVC — EKS용 (step3용은 pvc-verify-results.yaml, local-path)
+#   같은 이름(verify-results)이라 chart(verify Job)는 그대로 쓴다. 다른 것은 storageClassName 하나
+#   파일을 따로 두는 이유: Git에 있는 파일 = 클러스터에 들어간 것 (sed로 바꾸거나 기본 클래스에 맡기지 않는다)
+#   ebs: WaitForFirstConsumer → 첫 verify Job Pod가 놓인 가용 영역에 EBS gp3 1Gi가 생기고 묶인다
+#        다음 verify Job은 그 가용 영역의 노드에만 놓인다 (EBS는 다른 AZ에 붙지 않는다 → 4.6)
+#   reclaimPolicy Delete → 이 PVC를 지우면 EBS 볼륨과 결과 파일도 지워진다 (4.4에서 다시 정한다)
+#   쓰기 권한: verify Job의 fsGroup 10001 → 볼륨을 붙일 때 그룹이 10001로 바뀌어 root 아닌 사용자가 쓴다
+#   적용: bash infra/step4/eks/create-app-config.sh
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: verify-results
+  namespace: iot
+  labels:
+    app.kubernetes.io/name: verify
+    app.kubernetes.io/part-of: iot
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: ebs
+  resources:
+    requests:
+      storage: 1Gi

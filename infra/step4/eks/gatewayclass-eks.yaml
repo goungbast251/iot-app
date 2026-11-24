@@ -1,0 +1,12 @@
+# step4.2 GatewayClass eks — EKS Auto Mode에 내장된 ALB 컨트롤러가 담당한다 (클러스터 단위라 chart 밖)
+#   step3: Envoy Gateway를 Helm으로 직접 설치하고 GatewayClass eg (Envoy 프록시 Pod가 입구)
+#   EKS : 설치할 것이 없다. 클러스터 설정에서 Gateway API(관리형)를 켜고 이 GatewayClass만 만든다
+#         → 4.3에서 Gateway를 만들면 Auto Mode가 ALB를 만든다
+apiVersion: gateway.networking.k8s.io/v1
+kind: GatewayClass
+metadata:
+  name: eks
+  labels:
+    app.kubernetes.io/part-of: iot
+spec:
+  controllerName: eks.amazonaws.com/gateway-alb
