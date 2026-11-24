@@ -4,6 +4,7 @@
 #   4.2: setup-storage.sh · setup-gateway.sh · create-app-config.sh · create-pod-identity.sh
 #        pod-identity-test.sh · check-cluster.sh
 #   4.3: deploy.sh · alb-check.sh · verify-eks.sh (chart 값 · 함수는 ../deploy/env.sh 도 함께 읽는다)
+#   4.4: create-endpoints.sh · endpoint-check.sh · data-check.sh · replace-test.sh
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -60,6 +61,16 @@ AWS_CLI_IMAGE="public.ecr.aws/aws-cli/aws-cli:2.40.3"   # 강의 lab과 같은 �
 GATEWAY_NAME="iot-gw"          # chart gateway.name (EC2와 같은 이름)
 ALB_CONFIG="iot-lb"            # chart gateway.alb.configName (LoadBalancerConfiguration)
 MYIP_URL="https://checkip.amazonaws.com"   # 내 공인 IP (ALB 허용 IP에 넣는다)
+
+# 4.4 데이터 유지
+DDB_ENDPOINT_NAME="iot-step4-dynamodb"                 # 게이트웨이 엔드포인트 Name 태그
+DDB_SERVICE="com.amazonaws.$AWS_REGION.dynamodb"       # 엔드포인트 서비스 이름 = prefix list 이름
+DDB_ENDPOINT_POLICY="$EKS_DIR/dynamodb-endpoint-policy.json"   # iot_* 테이블만 + 시험 Pod 거부
+EP_DENY_POD="ep-deny-test"     # 엔드포인트 정책이 거부하는 Pod 이름 (Pod Identity 세션 태그 kubernetes-pod-name)
+EP_ALLOW_POD="ep-allow-test"   # 같은 SA · 같은 역할, 이름만 다르다 → 성공
+DATA_TABLES=(iot_thresholds iot_sensor_state iot_anomalies iot_alert_history)   # TTL 없는 테이블 (건수가 저절로 줄지 않는다)
+DATA_DIR="$HOME/.iot-step4"    # data-check.sh 기록 (data-<이름>.txt)
+PVC_NAME="verify-results"      # verify 결과 PVC (4.2, chart 밖)
 
 say() { printf '\n== %s\n' "$*"; }
 k() { kubectl --context "$CTX" "$@"; }

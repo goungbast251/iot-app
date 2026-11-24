@@ -1,0 +1,25 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "AllowIotTablesOnly",
+      "Effect": "Allow",
+      "Principal": "*",
+      "Action": "dynamodb:*",
+      "Resource": [
+        "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_*",
+        "arn:aws:dynamodb:REGION:ACCOUNT_ID:table/iot_*/*"
+      ]
+    },
+    {
+      "Sid": "DenyEndpointTestPod",
+      "Effect": "Deny",
+      "Principal": "*",
+      "Action": "dynamodb:*",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {"aws:PrincipalTag/kubernetes-pod-name": "ep-deny-test"}
+      }
+    }
+  ]
+}
