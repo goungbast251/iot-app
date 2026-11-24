@@ -357,4 +357,4 @@ verify-x7k2p-abcde   0/1     Completed   0          12m
 | 5장 CloudTrail `GetSecretValue` 건수 · User name | |
 | 7장 시간당 자원 (`status.sh`) | |
 
-다음 단계: **4.6** — 계획 문서(build-plan-steps)의 4.6 항목.
+다음 단계: **4.6 가용 영역 분산** — Pod를 가용 영역 2개에 나눠 두고, 노드 하나가 빠져도 요청 실패 0인지 확인한다.
