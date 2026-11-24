@@ -3,6 +3,7 @@
 #   4.1: check-before.sh · install-tools.sh · create-eks.sh · node-test.sh · status.sh
 #   4.2: setup-storage.sh · setup-gateway.sh · create-app-config.sh · create-pod-identity.sh
 #        pod-identity-test.sh · check-cluster.sh
+#   4.3: deploy.sh · alb-check.sh · verify-eks.sh (chart 값 · 함수는 ../deploy/env.sh 도 함께 읽는다)
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -54,6 +55,11 @@ app_role() { echo "iot-step4-$1-role"; }
 STEP3_IAM_DIR="$EKS_DIR/../../step3/aws/iam"   # 권한 = step3 정책 그대로 (최소 권한)
 STEP3_STATE="$HOME/.iot-step3"                 # 인증서 · 계정 값 (step3.5 create-resources.sh 가 만듦)
 AWS_CLI_IMAGE="public.ecr.aws/aws-cli/aws-cli:2.40.3"   # 강의 lab과 같은 이미지 (Pod Identity는 2.15.0 이상)
+
+# 4.3 배포와 ALB 노출
+GATEWAY_NAME="iot-gw"          # chart gateway.name (EC2와 같은 이름)
+ALB_CONFIG="iot-lb"            # chart gateway.alb.configName (LoadBalancerConfiguration)
+MYIP_URL="https://checkip.amazonaws.com"   # 내 공인 IP (ALB 허용 IP에 넣는다)
 
 say() { printf '\n== %s\n' "$*"; }
 k() { kubectl --context "$CTX" "$@"; }
