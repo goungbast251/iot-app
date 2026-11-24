@@ -79,4 +79,4 @@ else
 fi
 
 echo
-if [ "$BAD" = 0 ]; then echo "4.2 확인 통과"; else echo "안 됨 ${BAD}개 → 9장" >&2; exit 1; fi
+if [ "$BAD" = 0 ]; then echo "4.2 확인 통과"; else echo "안 됨 ${BAD}개 → 11장 (4.2 runbook)" >&2; exit 1; fi

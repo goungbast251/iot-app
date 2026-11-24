@@ -43,7 +43,7 @@ for app in "${POD_ID_APPS[@]}"; do
                  --tags "$TAGS_MAP" --query 'association.associationId' --output text); then
         break
       fi
-      [ "$try" = 3 ] && { echo "연결을 만들지 못했다 → 9장" >&2; exit 1; }
+      [ "$try" = 3 ] && { echo "연결을 만들지 못했다 → 11장 (4.2 runbook)" >&2; exit 1; }
       echo "  다시 시도 ($try/3, 10초 뒤)"; sleep 10
     done
     echo "만듦      연결 $NS/$app ($aid)"

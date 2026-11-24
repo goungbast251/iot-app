@@ -100,10 +100,13 @@ allow() {   # 정책에 있는 호출 → 성공해야 한다
   if [ $rc = 0 ]; then ok 성공 "$desc" "$(head -c 120 <<< "$out")"
   else bad 이상 "$desc" "$(grep -m1 -o 'An error occurred.*' <<< "$out" | head -c 160)"; fi
 }
-deny() {    # 정책에 없는 호출 → AccessDenied 여야 한다
+deny() {    # 정책에 없는 호출 → 거부여야 한다
+  #   SQS는 권한이 없으면 AccessDenied 대신 NonExistentQueue("큐가 없거나 권한이 없다")로 답한다 (큐가 있는지도 숨긴다)
+  #   큐가 실제로 있는지는 sensor-worker의 허용 호출(get-queue-url 성공)로 같은 실행에서 확인한다
   local pod=$1 desc=$2 out rc; shift 2
   out=$(run "$pod" "$@") && rc=0 || rc=$?
-  if [ $rc != 0 ] && grep -qE 'AccessDenied|not authorized' <<< "$out"; then ok 거부 "$desc" "AccessDenied (정상: 정책에 없다)"
+  if [ "$rc" != 0 ] && grep -qE 'AccessDenied|not authorized' <<< "$out"; then ok 거부 "$desc" "AccessDenied (정상: 정책에 없다)"
+  elif [ "$rc" != 0 ] && grep -q 'NonExistentQueue' <<< "$out"; then ok 거부 "$desc" "NonExistentQueue (정상: SQS는 권한이 없으면 이렇게 답한다)"
   else bad 이상 "$desc" "$(head -c 160 <<< "$out")"; fi
 }
 who   pi-sensor-worker "$(app_role sensor-worker)"
@@ -127,7 +130,7 @@ say "5/5 테스트 지우기"
 cleanup
 echo "지움      pod 3개 · 테스트 동안 만든 serviceaccount (연결은 남는다 → 4.3에서 chart의 SA가 쓴다)"
 echo
-if [ "$BAD" = 0 ]; then echo "Pod Identity 확인 통과"; else echo "예상과 다른 결과 ${BAD}개 → 9장"; exit 1; fi
+if [ "$BAD" = 0 ]; then echo "Pod Identity 확인 통과"; else echo "예상과 다른 결과 ${BAD}개 → 11장 (4.2 runbook)"; exit 1; fi
 } 2>&1 | tee "$OUT" || rc=$?
 echo "(결과 파일 $OUT)"
 exit "${rc:-0}"

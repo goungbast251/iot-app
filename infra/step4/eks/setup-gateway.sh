@@ -31,9 +31,9 @@ else
       Successful) break ;;
       Failed|Cancelled)
         aws eks describe-update --name "$CLUSTER" --update-id "$uid" --query 'update.errors' --output text >&2
-        echo "설정 변경 실패 → 9장" >&2; exit 1 ;;
+        echo "설정 변경 실패 → 11장 (4.2 runbook)" >&2; exit 1 ;;
     esac
-    (( $(date +%s) - T0 > 1200 )) && { echo "20분 안에 끝나지 않았다 → 9장" >&2; exit 1; }
+    (( $(date +%s) - T0 > 1200 )) && { echo "20분 안에 끝나지 않았다 → 11장 (4.2 runbook)" >&2; exit 1; }
     sleep 20
   done
   aws eks wait cluster-active --name "$CLUSTER"
@@ -51,8 +51,8 @@ std=$(grep -c '\.gateway\.networking\.k8s\.io$' <<< "$crds" || true)
 aws_ext=$(grep -c '\.gateway\.k8s\.aws$' <<< "$crds" || true)
 while read -r c; do echo "  $c"; done <<< "$crds"
 echo "표준 gateway.networking.k8s.io ${std}개 · AWS 확장 gateway.k8s.aws ${aws_ext}개"
-if [ "$std" -eq 0 ]; then echo "Gateway API CRD가 없다 → 9장" >&2; exit 1; fi
-[ "$aws_ext" -eq 0 ] && echo "(gateway.k8s.aws 가 없다. 4.3의 LoadBalancerConfiguration에 필요 → 9장)"
+if [ "$std" -eq 0 ]; then echo "Gateway API CRD가 없다 → 11장 (4.2 runbook)" >&2; exit 1; fi
+[ "$aws_ext" -eq 0 ] && echo "(gateway.k8s.aws 가 없다. 4.3의 LoadBalancerConfiguration에 필요 → 11장 (4.2 runbook))"
 
 say "3/4 GatewayClass $GATEWAY_CLASS"
 if k get gatewayclass "$GATEWAY_CLASS" > /dev/null 2>&1; then

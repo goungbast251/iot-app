@@ -18,7 +18,7 @@ FM="iot-step4-config"          # server-side apply field manager
 mark() { if k get "$1" -n "$NS" "$2" > /dev/null 2>&1; then echo "있음"; else echo "만듦"; fi; }
 
 for f in certs/AmazonRootCA1.pem certs/device.pem.crt certs/private.pem.key aws.env; do
-  [ -s "$S/$f" ] || { echo "$S/$f 가 없다. step3.5 create-resources.sh 로 만든 폴더가 필요하다 → 9장" >&2; exit 1; }
+  [ -s "$S/$f" ] || { echo "$S/$f 가 없다. step3.5 create-resources.sh 로 만든 폴더가 필요하다 → 11장 (4.2 runbook)" >&2; exit 1; }
 done
 
 say "1/3 namespace $NS"
@@ -62,7 +62,7 @@ echo "$ws      secret/iot-device-cert   (인증서 3개)"
 echo "$wc      configmap/iot-aws        (ALERT_TOPIC_ARN · SIM_MQTT_HOST)"
 for old in aws-sensor-worker aws-dashboard-api; do
   if k get secret -n "$NS" "$old" > /dev/null 2>&1; then
-    echo "주의      secret/$old 가 있다. EKS에서는 쓰지 않는다 (키가 Pod Identity보다 먼저 쓰인다) → 9장"
+    echo "주의      secret/$old 가 있다. EKS에서는 쓰지 않는다 (키가 Pod Identity보다 먼저 쓰인다) → 11장 (4.2 runbook)"
   else
     echo "안 만듦    secret/$old (Pod Identity로 대체)"
   fi

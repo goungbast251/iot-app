@@ -24,6 +24,6 @@ defaults=${defaults% }
 if [ "$defaults" = "$SC_NAME" ]; then
   echo "기본 클래스 $SC_NAME 하나 → 확인"
 else
-  echo "기본 클래스가 '${defaults:-없음}' 이다. $SC_NAME 하나여야 한다 → 9장" >&2
+  echo "기본 클래스가 '${defaults:-없음}' 이다. $SC_NAME 하나여야 한다 → 11장 (4.2 runbook)" >&2
   exit 1
 fi

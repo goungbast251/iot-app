@@ -15,8 +15,9 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 11. 문제 해결에서 같은 증상을 찾는다.
 - 스크립트는 **여러 번 실행해도 된다** (있으면 `있음`, 없으면 `만듦`). 중간에 끊겨도 같은 명령을 다시 실행한다. **EC2 개발 클러스터는 정지 상태로 둔다.**
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** 스크립트는 정적 검사(shellcheck)와 가짜 aws · kubectl로 흐름만 확인했다. 실제 결과는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
-> 계정 ID(`111122223333`) · 연결 ID · 노드 이름 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
+> **이 문서의 출력은 11/24 실제 실행 결과다** (화면 그림과 같다). 결과는 12장 끝 표에 모았다.<br />
+> 6장 `pod-identity-test.sh`는 실행 뒤 판정 한 줄을 고쳤다 (SQS의 거부 응답 `NonExistentQueue`도 거부로 본다 → 6장 설명). 출력은 고친 스크립트 기준이다.<br />
+> 계정 ID는 `111122223333`으로 바꿔 적었다. 연결 ID · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.**
 
 ---
@@ -112,7 +113,7 @@ EKS Auto Mode에는 EBS 기능이 내장되어 있지만 **StorageClass는 만�
 bash infra/step4/eks/setup-storage.sh
 ```
 
-**이렇게 보이면 성공** — **`만듦 storageclass/ebs`**(두 번째부터 `있음`), 목록에 **`ebs (default)` · `ebs.csi.eks.amazonaws.com` · `WaitForFirstConsumer`**, 마지막 **`기본 클래스 ebs 하나 → 확인`**:
+**이렇게 보이면 성공** — **`만듦 storageclass/ebs`**(두 번째부터 `있음`), 목록에 **`ebs (default)` · `ebs.csi.eks.amazonaws.com` · `WaitForFirstConsumer`**, 마지막 **`기본 클래스 ebs 하나 → 확인`**. 실제(11/24):
 
 ```txt
 == 1/2 StorageClass ebs
@@ -120,7 +121,8 @@ bash infra/step4/eks/setup-storage.sh
 
 == 2/2 StorageClass 목록 (기본 클래스 = (default))
 NAME            PROVISIONER                 RECLAIMPOLICY   VOLUMEBINDINGMODE      ALLOWVOLUMEEXPANSION   AGE
-ebs (default)   ebs.csi.eks.amazonaws.com   Delete          WaitForFirstConsumer   false                  5s
+ebs (default)   ebs.csi.eks.amazonaws.com   Delete          WaitForFirstConsumer   false                  2s
+gp2             kubernetes.io/aws-ebs       Delete          WaitForFirstConsumer   false                  43m
 기본 클래스 ebs 하나 → 확인
 ```
 
@@ -130,6 +132,7 @@ ebs (default)   ebs.csi.eks.amazonaws.com   Delete          WaitForFirstConsumer
 | `ebs.csi.eks.amazonaws.com` | Auto Mode의 EBS 기능. 드라이버를 설치하지 않았다 (step3에서는 local-path-provisioner를 직접 설치) |
 | `Delete` | PVC를 지우면 EBS 볼륨도 지워진다 |
 | `WaitForFirstConsumer` | Pod가 놓일 노드가 정해진 뒤 **그 노드의 가용 영역에** 볼륨을 만든다. 먼저 만들면 볼륨과 Pod의 가용 영역이 어긋날 수 있다 |
+| `gp2` (`kubernetes.io/aws-ebs`, 43m) | 클러스터를 만들 때 EKS가 넣어 둔 **예전 방식** 클래스. 기본 클래스가 아니므로 우리 PVC(`ebs`를 지정하거나 기본 클래스를 쓰는 것)와 상관없다. 그대로 둔다 |
 
 파일 내용 (`infra/step4/eks/storageclass-ebs.yaml`, 강의 Gallery 실습과 같은 값):
 
@@ -159,30 +162,34 @@ parameters:
 bash infra/step4/eks/setup-gateway.sh
 ```
 
-**이렇게 보이면 성공** — 1/4 **`Successful`** → **`바꿈 gatewayApi.crds.managed = True`**, 2/4 CRD 목록 **표준 9개 · AWS 확장 3개**, 3/4 **`condition met`**, 4/4 **`eks  eks.amazonaws.com/gateway-alb  True`**:
+**이렇게 보이면 성공** — 1/4 **`Successful`** → **`바꿈 gatewayApi.crds.managed = True`**, 2/4 CRD 목록 **표준 9개 · AWS 확장 3개**, 3/4 **`condition met`**, 4/4 **`eks  eks.amazonaws.com/gateway-alb  True`**. 실제(11/24):
 
 ```txt
 == 1/4 클러스터 설정: Gateway API CRD 관리 = 관리형
-바꾸는 중 ... (update 11111111-2222-3333-4444-555555555555, 클러스터 상태 Updating → Active)
-  0m00s  InProgress
-  0m20s  InProgress
-  ...
-  2m..s  Successful
-바꿈      gatewayApi.crds.managed = True (2m..s)
+바꾸는 중 ... (update 25352ff6-b697-3949-9bd4-987bdac3ff6e, 클러스터 상태 Updating → Active)
+  0m05s  InProgress
+  0m26s  InProgress
+  0m47s  InProgress
+  1m08s  InProgress
+  1m28s  InProgress
+  1m50s  InProgress
+  2m11s  InProgress
+  2m32s  Successful
+바꿈      gatewayApi.crds.managed = True (2m34s)
 
 == 2/4 Gateway API CRD
   gatewayclasses.gateway.networking.k8s.io
   gateways.gateway.networking.k8s.io
   grpcroutes.gateway.networking.k8s.io
   httproutes.gateway.networking.k8s.io
+  listenerruleconfigurations.gateway.k8s.aws
   listenersets.gateway.networking.k8s.io
+  loadbalancerconfigurations.gateway.k8s.aws
   referencegrants.gateway.networking.k8s.io
+  targetgroupconfigurations.gateway.k8s.aws
   tcproutes.gateway.networking.k8s.io
   tlsroutes.gateway.networking.k8s.io
   udproutes.gateway.networking.k8s.io
-  listenerruleconfigurations.gateway.k8s.aws
-  loadbalancerconfigurations.gateway.k8s.aws
-  targetgroupconfigurations.gateway.k8s.aws
 표준 gateway.networking.k8s.io 9개 · AWS 확장 gateway.k8s.aws 3개
 
 == 3/4 GatewayClass eks
@@ -190,9 +197,9 @@ bash infra/step4/eks/setup-gateway.sh
 Accepted=True 기다리는 중 (최대 3분) ...
 gatewayclass.gateway.networking.k8s.io/eks condition met
 
-== 4/4 결과 (3m..s)
+== 4/4 결과 (2m41s)
 NAME   CONTROLLER                      ACCEPTED   AGE
-eks    eks.amazonaws.com/gateway-alb   True       15s
+eks    eks.amazonaws.com/gateway-alb   True       3s
 ALB는 아직 없다 → 4.3에서 Gateway를 만들 때 Auto Mode가 만든다
 ```
 
@@ -200,9 +207,9 @@ ALB는 아직 없다 → 4.3에서 Gateway를 만들 때 Auto Mode가 만든다
 
 | 단계 | 하는 일 | 보이는 것의 뜻 |
 | --- | --- | --- |
-| 1/4 | `aws eks update-cluster-config --kubernetes-network-config '{"elasticLoadBalancing":{"enabled":true,"gatewayApi":{"crds":{"managed":true}}}}'` | 강의의 콘솔 "Gateway API CRD 관리 → 관리형"과 **같은 설정**. 4.1에서 켠 ALB 기능(`enabled:true`)은 그대로 두고 Gateway API만 더한다. 설정을 바꾸는 동안 클러스터는 계속 동작한다 |
+| 1/4 (실제 2분 34초) | `aws eks update-cluster-config --kubernetes-network-config '{"elasticLoadBalancing":{"enabled":true,"gatewayApi":{"crds":{"managed":true}}}}'` | 강의의 콘솔 "Gateway API CRD 관리 → 관리형"과 **같은 설정**. 4.1에서 켠 ALB 기능(`enabled:true`)은 그대로 두고 Gateway API만 더한다. 설정을 바꾸는 동안 클러스터는 계속 동작한다 |
 | 2/4 | CRD가 들어왔는지 본다 | `gateway.networking.k8s.io` = Gateway API 표준(Gateway · HTTPRoute 등), `gateway.k8s.aws` = ALB 속성을 정하는 AWS 확장(4.3의 `LoadBalancerConfiguration`) |
-| 3/4 | `gatewayclass-eks.yaml` 적용 후 `Accepted` 대기 | GatewayClass는 만든 뒤 쓸 수 있기까지 잠깐 걸린다 → 다른 것보다 먼저 만든다 |
+| 3/4 | `gatewayclass-eks.yaml` 적용 후 `Accepted` 대기 | GatewayClass는 만든 뒤 쓸 수 있기까지 잠깐 걸린다 → 다른 것보다 먼저 만든다. 실제로는 3초 만에 `True` |
 | 4/4 | `ACCEPTED True` | Auto Mode의 ALB 컨트롤러(`eks.amazonaws.com/gateway-alb`)가 이 클래스를 맡았다 |
 
 파일 내용 (`infra/step4/eks/gatewayclass-eks.yaml`):
@@ -222,7 +229,7 @@ spec:
 aws eks describe-cluster --name iot-eks --query 'cluster.kubernetesNetworkConfig.elasticLoadBalancing' --output json
 ```
 
-**이렇게 보이면 성공** — **`"enabled": true`** 와 **`"managed": true`**:
+**이렇게 보이면 성공** — **`"enabled": true`** 와 **`"managed": true`**. 실제(11/24):
 
 ```txt
 {
@@ -252,13 +259,13 @@ step3의 `deploy/kubectl/create-secrets.sh`(cp에서 `ssh cp`로 실행)를 EKS�
 bash infra/step4/eks/create-app-config.sh
 ```
 
-**이렇게 보이면 성공** — **`만듦`** 4개(namespace · Secret · ConfigMap · PVC), **`안 만듦 secret/aws-...`** 2줄, PVC **`Pending` · `ebs`**:
+**이렇게 보이면 성공** — **`만듦`** 4개(namespace · Secret · ConfigMap · PVC), **`안 만듦 secret/aws-...`** 2줄, PVC **`Pending` · `ebs`**. 실제(11/24):
 
 ```txt
 == 1/3 namespace iot
 만듦      namespace/iot
 
-== 2/3 Secret · ConfigMap (값은 /home/<나>/.iot-step3 에서)
+== 2/3 Secret · ConfigMap (값은 /home/python/.iot-step3 에서)
 만듦      secret/iot-device-cert   (인증서 3개)
 만듦      configmap/iot-aws        (ALERT_TOPIC_ARN · SIM_MQTT_HOST)
 안 만듦    secret/aws-sensor-worker (Pod Identity로 대체)
@@ -266,16 +273,16 @@ bash infra/step4/eks/create-app-config.sh
 
 == 3/3 PVC verify-results (StorageClass ebs)
 만듦      pvc/verify-results
-NAME             STATUS    VOLUME   CAPACITY   ACCESS MODES   STORAGECLASS   AGE
-verify-results   Pending                                      ebs            1s
+NAME             STATUS    VOLUME   CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+verify-results   Pending                                      ebs            <unset>                 1s
 Pending 이 정상이다 (WaitForFirstConsumer: 4.3에서 verify Job이 처음 놓일 때 EBS가 생긴다)
 
 == 확인 (값은 보이지 않고 이름 · 개수만)
 NAME                     TYPE     DATA   AGE
-secret/iot-device-cert   Opaque   3      2s
+secret/iot-device-cert   Opaque   3      9s
 
 NAME                DATA   AGE
-configmap/iot-aws   2      2s
+configmap/iot-aws   2      9s
 ```
 
 | 보이는 것 | 뜻 |
@@ -305,7 +312,7 @@ verify PVC 파일은 step3와 **`storageClassName` 하나만 다르다**:
 bash infra/step4/eks/create-pod-identity.sh
 ```
 
-**이렇게 보이면 성공** — 앱마다 **`만듦 역할`** · **`넣음 인라인 정책`** · **`만듦 연결`**, 마지막 목록에 **`iot dashboard-api` · `iot sensor-worker`** 2줄:
+**이렇게 보이면 성공** — 앱마다 **`만듦 역할`** · **`넣음 인라인 정책`** · **`만듦 연결`**, 마지막 목록에 **`iot sensor-worker` · `iot dashboard-api`** 2줄. 실제(11/24):
 
 ```txt
 계정 111122223333 · 리전 ap-northeast-2 · 클러스터 iot-eks
@@ -313,16 +320,16 @@ bash infra/step4/eks/create-pod-identity.sh
 == 1/2 sensor-worker → iot-step4-sensor-worker-role
 만듦      역할 iot-step4-sensor-worker-role
 넣음      인라인 정책 iot-step4-sensor-worker (= step3 sensor-worker.json)
-만듦      연결 iot/sensor-worker (a-0123456789abcdefg)
+만듦      연결 iot/sensor-worker (a-a5xty6owxolt1sutm)
 
 == 2/2 dashboard-api → iot-step4-dashboard-api-role
 만듦      역할 iot-step4-dashboard-api-role
 넣음      인라인 정책 iot-step4-dashboard-api (= step3 dashboard-api.json)
-만듦      연결 iot/dashboard-api (a-abcdefg0123456789)
+만듦      연결 iot/dashboard-api (a-gub6ibjvtillauvcq)
 
 == 연결 목록 (EKS API에 저장된다. kubectl이 아니라 aws로 본다)
-  iot   dashboard-api   a-abcdefg0123456789
-  iot   sensor-worker   a-0123456789abcdefg
+  iot   sensor-worker   a-a5xty6owxolt1sutm
+  iot   dashboard-api   a-gub6ibjvtillauvcq
 verify · web 은 연결하지 않는다 (AWS를 부르지 않는다)
 ```
 
@@ -345,16 +352,16 @@ verify · web 은 연결하지 않는다 (AWS를 부르지 않는다)
 aws eks list-pod-identity-associations --cluster-name iot-eks --query 'associations[].[namespace,serviceAccount]' --output text
 ```
 
-**이렇게 보이면 성공** — **2줄**:
+**이렇게 보이면 성공** — **2줄**. 실제(11/24):
 
 ```txt
-iot	dashboard-api
 iot	sensor-worker
+iot	dashboard-api
 ```
 
 | 보이는 것 | 뜻 |
 | --- | --- |
-| `iot  dashboard-api` · `iot  sensor-worker` | 이 namespace · SA 이름의 Pod가 역할을 받는다 |
+| `iot  sensor-worker` · `iot  dashboard-api` | 이 namespace · SA 이름의 Pod가 역할을 받는다 (순서는 상관없다) |
 | `verify` · `web` 없음 | 연결하지 않았다 → 이 Pod들은 AWS 자격 증명이 없다 (필요 없다) |
 
 ---
@@ -373,7 +380,7 @@ iot	sensor-worker
 bash infra/step4/eks/pod-identity-test.sh
 ```
 
-**이렇게 보이면 성공** — 3/5 연결된 Pod 2개에 **`AWS_CONTAINER_CREDENTIALS_FULL_URI` · `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`** · 볼륨 **`eks-pod-identity-token`**, `pi-none`은 **`(없음)`**. 4/5 **`성공` 4개 · `거부` 2개 · `없음` 1개**, 마지막 **`Pod Identity 확인 통과`**:
+**이렇게 보이면 성공** — 3/5 연결된 Pod 2개에 **`AWS_CONTAINER_CREDENTIALS_FULL_URI` · `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE`** · 볼륨 **`eks-pod-identity-token`**, `pi-none`은 **`(없음)`**. 4/5 **`성공` 4개 · `거부` 2개 · `없음` 1개**, 마지막 **`Pod Identity 확인 통과`**. 실제(11/24, 판정을 고친 스크립트 기준):
 
 ```txt
 == 1/5 준비
@@ -393,15 +400,15 @@ Ready     3개
 
 == 4/5 Pod 안에서 AWS 부르기
 [pi-sensor-worker]
-  성공 나는 누구 (sts)                arn:aws:sts::111122223333:assumed-role/iot-step4-sensor-worker-role/eks-iot-eks-pi-sensor-...
-  성공 sqs get-queue-url              https://sqs.ap-northeast-2.amazonaws.com/111122223333/iot-ingest-queue
-  거부 dynamodb scan iot_sensor_state AccessDenied (정상: 정책에 없다)
+  성공 나는 누구 (sts)                arn:aws:sts::111122223333:assumed-role/iot-step4-sensor-worker-role/eks-iot-eks-pi-sensor--1f431fd2-8070-4d7e-805b-6b070797f7c7
+  성공 sqs get-queue-url                  https://sqs.ap-northeast-2.amazonaws.com/111122223333/iot-ingest-queue
+  거부 dynamodb scan iot_sensor_state     AccessDenied (정상: 정책에 없다)
 [pi-dashboard-api]
-  성공 나는 누구 (sts)                arn:aws:sts::111122223333:assumed-role/iot-step4-dashboard-api-role/eks-iot-eks-pi-dashboard-...
-  성공 dynamodb scan iot_thresholds   12
-  거부 sqs get-queue-url              AccessDenied (정상: 정책에 없다)
+  성공 나는 누구 (sts)                arn:aws:sts::111122223333:assumed-role/iot-step4-dashboard-api-role/eks-iot-eks-pi-dashboa-e5889049-feb7-46ce-a372-d365b3006738
+  성공 dynamodb scan iot_thresholds       3
+  거부 sqs get-queue-url                  NonExistentQueue (정상: SQS는 권한이 없으면 이렇게 답한다)
 [pi-none]
-  없음 자격 증명 (SA default)         Unable to locate credentials (2초, 정상: 연결 없음)
+  없음 자격 증명 (SA default)         Unable to locate credentials (5초, 정상: 연결 없음)
 
 == 5/5 테스트 지우기
 지움      pod 3개 · 테스트 동안 만든 serviceaccount (연결은 남는다 → 4.3에서 chart의 SA가 쓴다)
@@ -410,13 +417,17 @@ Pod Identity 확인 통과
 (결과 파일 /tmp/pod-identity-test.txt)
 ```
 
+> 실제 실행 화면(고치기 전 스크립트)은 dashboard-api의 `sqs get-queue-url` 줄이 **`이상`** 으로, 마지막이 **`예상과 다른 결과 1개 → 9장`** 으로 (안내 장 번호도 틀려서 `→ 11장 (4.2 runbook)` 으로 고쳤다) 나왔다. 응답은 `AWS.SimpleQueueService.NonExistentQueue ... The specified queue does not exist or you do not have access to it` 였다. 이것은 **거부가 맞다**: SQS는 권한이 없는 호출자에게 큐가 있는지조차 알려 주지 않으려고 "큐가 없거나 권한이 없다"로 답한다. 큐가 실제로 있다는 것은 바로 위 sensor-worker의 `get-queue-url` 성공으로 확인된다. 그래서 스크립트가 `NonExistentQueue`도 거부로 보도록 고쳤다 (11/24 수정).
+
 | 보이는 것 | 뜻 |
 | --- | --- |
 | `AWS_CONTAINER_...` 환경 변수 2개 | 매니페스트에 적지 않았다. Pod를 만들 때 **EKS가 연결을 보고 넣었다**. SDK(boto3 · aws CLI)는 이 주소(노드의 Pod Identity 에이전트)에서 자격 증명을 받는다 |
 | 볼륨 `eks-pod-identity-token` | chart처럼 `automountServiceAccountToken: false`여도 **Pod Identity용 토큰은 따로** 붙는다. Kubernetes API 토큰과 다르다 (API는 부를 수 없다) |
-| `assumed-role/iot-step4-...-role/...` | Pod에 키가 없는데 **연결된 역할의 임시 자격 증명**으로 불렀다 |
+| `assumed-role/iot-step4-...-role/eks-iot-eks-pi-sensor--<UUID>` | Pod에 키가 없는데 **연결된 역할의 임시 자격 증명**으로 불렀다. 세션 이름 = `eks-<클러스터>-<Pod 이름 앞부분>-<UUID>` (CloudTrail에서 어느 Pod가 불렀는지 보인다) |
 | `성공` (허용 호출) | 역할의 인라인 정책(= step3 정책)에 있는 호출 |
 | `거부 ... AccessDenied` | 자격 증명은 있지만 **정책에 없는 호출**이라 막혔다 = 최소 권한이 그대로 적용된다 |
+| `거부 ... NonExistentQueue` | SQS의 거부 응답. 권한이 없으면 AccessDenied 대신 "큐가 없거나 권한이 없다"로 답한다 (dashboard-api 정책에는 SQS가 없다) |
+| `dynamodb scan iot_thresholds  3` | 임계치 항목 수 (step3.5 seed). 계정마다 다를 수 있다 |
 | `pi-none ... Unable to locate credentials` | 연결 없는 SA는 아무것도 못 받는다. 노드 역할(IMDS)도 Auto Mode가 막아 두어 쓸 수 없다 |
 | 테스트 동안만 만든 SA | 4.3에서 chart가 같은 이름의 SA를 만들 때 "이미 있다"로 막히지 않게 지운다. **연결은 SA를 지워도 남는다** |
 
@@ -496,8 +507,13 @@ bash infra/step4/eks/check-cluster.sh
 | EKS > `iot-eks` > **Access > Pod Identity associations** | `iot` / `sensor-worker` → `iot-step4-sensor-worker-role`, `iot` / `dashboard-api` → `iot-step4-dashboard-api-role` |
 | IAM > Roles > `iot-step4-sensor-worker-role` > **Trust relationships** | Principal **`pods.eks.amazonaws.com`**, Action **`sts:AssumeRole` · `sts:TagSession`** |
 | IAM > Roles > `iot-step4-sensor-worker-role` > **Permissions** | 인라인 정책 **`iot-step4-sensor-worker`** (Customer inline) |
-| EKS > `iot-eks` > Resources > Storage > StorageClasses | `ebs` (기본) |
-| EKS > `iot-eks` > Resources > (검색) GatewayClass | `eks` |
+| EKS > `iot-eks` > **Access > Pod Identity 연결** 위 안내 | "Amazon EKS Pod Identity 에이전트는 이미 EKS 자율 모드 컴퓨팅에 포함되어 있습니다" → 추가 기능(add-on)을 설치하지 않는다 |
+| EKS > `iot-eks` > Resources > Storage > StorageClasses | `ebs` · `gp2` (2개, 2장 설명) |
+| EKS > `iot-eks` > Resources > **Extensions > CustomResourceDefinitions** | `gatewayclasses.gateway.networking.k8s.io` 등 Gateway API CRD 12개 |
+
+> **GatewayClass `eks` 자체는 콘솔 Resources에서 찾을 수 없다** (실제 확인: 검색해도 안 나옴). 콘솔은 표준 Kubernetes 리소스와 CRD **목록**만 보여 주고, CRD로 만든 리소스(GatewayClass · Gateway · HTTPRoute …)는 보여 주지 않는다. GatewayClass는 kubectl로 본다:
+>
+> `kubectl --context iot-eks get gatewayclass eks` → `eks  eks.amazonaws.com/gateway-alb  True` (3장 4/4와 같다)
 
 ---
 
@@ -554,6 +570,8 @@ bash infra/step4/eks/check-cluster.sh
 | 6장 `이상 나는 누구 ... Unable to locate credentials` (연결된 Pod) | 3/5에 `AWS_CONTAINER_...`가 없다 = 연결 이름이 Pod의 namespace · SA와 다르다 | `aws eks list-pod-identity-associations --cluster-name iot-eks` 의 namespace · SA 확인 → `create-pod-identity.sh` 다시 |
 | 6장 `이상` 허용 호출 `AccessDenied` | 정책의 리전 · 계정 · 자원 이름이 다르다 | IAM > 역할 > 인라인 정책의 ARN 확인 (`ap-northeast-2` · 내 계정) |
 | 6장 `이상` 허용 호출 `QueueDoesNotExist` · `ResourceNotFoundException` | step3 AWS 자원(SQS · DynamoDB)이 없다 | 0장 step3 AWS 자원 확인 → 없으면 step3.5 `create-resources.sh` |
+| 6장 `이상 sqs get-queue-url ... NonExistentQueue` | 고치기 전 스크립트 (11/24 전에 받은 레포) | `git pull` 후 다시. 거부가 맞다 (6장 설명) |
+| 7장 · 콘솔에서 GatewayClass가 안 보인다 | 콘솔은 CRD로 만든 리소스를 보여 주지 않는다 | `kubectl --context iot-eks get gatewayclass eks` (8장) |
 | 6장 `이상` 거부여야 할 호출이 성공 | 역할에 다른 정책이 더 붙어 있다 | IAM > 역할 > Permissions에 인라인 정책 하나만 있는지 |
 | 7장 `안 됨` 줄 | 해당 장을 실행하지 않았거나 실패 | 줄 이름에 맞는 장의 스크립트를 다시 실행 (여러 번 실행해도 된다) |
 
@@ -601,19 +619,21 @@ aws eks update-cluster-config --name iot-eks \
 | EKS | `iot-eks` ACTIVE (켜 둠) | 그대로 |
 | EC2 개발 클러스터 | 정지 | 정지 (그대로) |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과 (11/24)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 2장 StorageClass 목록 | |
-| 3장 설정 변경 걸린 시간 · CRD 개수 | |
-| 3장 GatewayClass Accepted까지 시간 | |
-| 4장 PVC 상태 | |
-| 5장 연결 ID | |
-| 6장 EKS가 넣은 환경 변수 전체 | |
-| 6장 역할 세션 이름 형식 | |
-| 6장 연결 없는 Pod 오류 · 걸린 시간 | |
-| 7장 metrics-server 있음/없음 | |
+| 실행 날짜 | 2026-11-24 (KST 11 ~ 12시) |
+| 2장 StorageClass 목록 | **`ebs (default)`** + EKS가 넣어 둔 `gp2`(기본 아님) → 기본 클래스 `ebs` 하나 |
+| 3장 설정 변경 걸린 시간 · CRD 개수 | **2분 34초** (Successful), CRD 표준 **9** · AWS 확장 **3** |
+| 3장 GatewayClass Accepted까지 시간 | **3초** (`eks` → `eks.amazonaws.com/gateway-alb` True), 전체 2분 41초 |
+| 4장 PVC 상태 | `verify-results` **Pending** · `ebs` (정상) |
+| 5장 연결 ID | `iot/sensor-worker` a-a5xty6owxolt1sutm, `iot/dashboard-api` a-gub6ibjvtillauvcq |
+| 6장 EKS가 넣은 환경 변수 전체 | `AWS_CONTAINER_CREDENTIALS_FULL_URI` · `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` + 볼륨 `eks-pod-identity-token` |
+| 6장 역할 세션 이름 형식 | `eks-iot-eks-<Pod 이름 앞부분>-<UUID>` |
+| 6장 허용 · 거부 | 허용 2 성공, 거부: Scan → **AccessDenied**, SQS → **NonExistentQueue**(SQS의 거부 응답) |
+| 6장 연결 없는 Pod 오류 · 걸린 시간 | **Unable to locate credentials**, 5초 |
+| 7장 metrics-server 있음/없음 | **없음** → 4.7 |
+| 8장 콘솔 | 네트워킹 Gateway API CRD 관리 **관리형**, Pod Identity 연결 2개, 역할 신뢰 관계 `pods.eks.amazonaws.com` · 인라인 정책 1개, StorageClass 2개. GatewayClass는 콘솔에 없음(kubectl로 확인) |
 
 다음 단계: **4.3 배포와 ALB 노출** — chart(`values-eks.yaml`)에 Gateway · HTTPRoute(ALB)를 넣고 `helm upgrade`로 EKS에 앱을 올린다. verify Job이 돌면 PVC `verify-results`가 `Bound`가 된다.
