@@ -456,7 +456,7 @@ Pod Identity 확인 통과
 bash infra/step4/eks/check-cluster.sh
 ```
 
-**이렇게 보이면 성공** — 모든 줄 **`됨`**, metrics-server는 `있음` 또는 **`없음`**(둘 다 정상), 마지막 **`4.2 확인 통과`**:
+**이렇게 보이면 성공** — 모든 줄 **`됨`**, metrics-server는 `있음` 또는 **`없음`**(둘 다 정상), 마지막 **`4.2 확인 통과`**. 실제(11/24):
 
 ```txt
 == 1/5 StorageClass
