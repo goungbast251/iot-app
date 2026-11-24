@@ -8,6 +8,7 @@
 #   4.5: create-secret.sh · secret-check.sh
 #   4.6: zone-check.sh · failover-test.sh
 #   4.7: setup-metrics.sh · hpa-test.sh
+#   4.8: create-cert.sh · domain-check.sh
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -96,6 +97,23 @@ LOAD_URL="http://dashboard-api.iot.svc:8000/api/thresholds"
 LOAD_PODS=${LOAD_PODS:-4}                  # 부하 Pod 수
 LOAD_THREADS=${LOAD_THREADS:-8}            # Pod마다 동시에 보내는 요청 수
 LOAD_SECONDS=${LOAD_SECONDS:-480}          # 부하 시간 (8분)
+
+# 4.8 도메인 · HTTPS (가비아 DNS, ACM)
+DOMAIN="iot.doloop.cloud"                 # chart gateway.alb.https.host 와 같다
+PUBLIC_URL="https://$DOMAIN"
+ALB_SOURCE="all"                          # ALB 허용: all = 0.0.0.0/0 (4.8부터) · mine = 내 IP + NAT 2개 (4.3 ~ 4.7)
+cert_arn() {      # DOMAIN의 ISSUED ACM 인증서 ARN (없으면 빈 줄)
+  # shellcheck disable=SC2016  # 백틱은 JMESPath
+  aws acm list-certificates --certificate-statuses ISSUED \
+    --query "CertificateSummaryList[?DomainName=='$DOMAIN'].CertificateArn | [0]" --output text | sed 's/^None$//'
+}
+app_url() {       # 앱 입구: Gateway에 https 리스너가 있으면 https://도메인, 없으면 http://ALB 주소
+  local p a
+  p=$(k get gateway "$GATEWAY_NAME" -n "$NS" -o jsonpath='{.spec.listeners[?(@.name=="https")].port}' 2>/dev/null || true)
+  if [ "$p" = 443 ]; then echo "$PUBLIC_URL"; return; fi
+  a=$(k get gateway "$GATEWAY_NAME" -n "$NS" -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || true)
+  [ -n "$a" ] && echo "http://$a"
+}
 
 say() { printf '\n== %s\n' "$*"; }
 k() { kubectl --context "$CTX" "$@"; }

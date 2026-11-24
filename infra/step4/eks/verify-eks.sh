@@ -14,11 +14,11 @@ source infra/step4/deploy/env.sh
 VALUES_EKS="$CHART_LOCAL/iot-app/values-eks.yaml"
 
 say "1/4 준비"
-ADDR=$(k get gateway "$GATEWAY_NAME" -n "$NAMESPACE" -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || true)
-[ -n "$ADDR" ] || { echo "ALB 주소가 없다 → deploy.sh · alb-check.sh 먼저" >&2; exit 1; }
-c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://$ADDR/api/thresholds")
-[ "$c" = 200 ] || { echo "WSL → ALB /api/thresholds 가 $c 이다 → alb-check.sh" >&2; exit 1; }
-echo "ALB       http://$ADDR (/api/thresholds 200)"
+URL=$(app_url)      # 4.8 뒤: https://도메인 (ALB HTTPS), 전: http://ALB 주소
+[ -n "$URL" ] || { echo "ALB 주소가 없다 → deploy.sh · alb-check.sh 먼저" >&2; exit 1; }
+c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$URL/api/thresholds" || true)
+[ "$c" = 200 ] || { echo "WSL → $URL/api/thresholds 가 $c 이다 → alb-check.sh (4.8 뒤면 domain-check.sh)" >&2; exit 1; }
+echo "ALB       $URL (/api/thresholds 200)"
 pkill -f 'python -m sim' 2> /dev/null && sleep 2 || true
 if pgrep -f 'python -m sim' > /dev/null; then echo "simulator가 아직 켜져 있다" >&2; exit 1; fi
 echo "꺼짐      WSL simulator"
@@ -27,7 +27,7 @@ say "2/4 verify Job 만들기 (DASHBOARD_API_URL = ALB)"
 # 렌더링에는 허용 IP가 필요하다 (gateway 템플릿의 검사) → 이 Job만 뽑으므로 검사용 문서 주소를 넣는다
 JOB=$(helm template "$RELEASE" "$CHART_LOCAL/iot-app" -n "$NAMESPACE" -f "$VALUES_EKS" \
         --set-json 'gateway.alb.sourceRanges=["192.0.2.1/32"]' \
-        --set verify.job=true --set "verify.apiUrl=http://$ADDR" \
+        --set verify.job=true --set "verify.apiUrl=$URL" \
         --show-only templates/verify-job.yaml | k create -f - -o name)
 echo "만듦      $JOB"
 k get -n "$NAMESPACE" "$JOB" -o jsonpath='{range .spec.template.spec.containers[0].env[?(@.name=="DASHBOARD_API_URL")]}  {.name}={.value}{"\n"}{end}'

@@ -51,20 +51,33 @@ for r in "${REPOS[@]}"; do
   fi
 done
 
-say "3/5 ALB 허용 IP (내 IP + NAT 2개)"
-myip=$(curl -fsS --max-time 5 "$MYIP_URL" | tr -d '[:space:]')
-[[ $myip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "내 공인 IP를 알 수 없다 ($MYIP_URL)" >&2; exit 1; }
-mapfile -t nat < <(aws ec2 describe-addresses --filters "Name=tag:aws:cloudformation:stack-name,Values=$VPC_STACK" \
-                     --query 'Addresses[].PublicIp' --output text | tr '\t' '\n' | sed '/^$/d' | sort)
-[ "${#nat[@]}" = 2 ] || { echo "NAT 탄력적 IP가 2개가 아니다 (${#nat[@]}개, 스택 $VPC_STACK)" >&2; exit 1; }
-echo "내 IP     $myip/32"
-echo "NAT       ${nat[0]}/32 · ${nat[1]}/32 (verify Job이 클러스터 안에서 ALB로 나갈 때 쓰는 주소)"
-ranges="[\"$myip/32\",\"${nat[0]}/32\",\"${nat[1]}/32\"]"
+say "3/5 ALB 허용 IP · HTTPS 인증서"
+https_on=$(python3 -c 'import sys,yaml; d=yaml.safe_load(open(sys.argv[1])); print(str(((d.get("gateway") or {}).get("alb") or {}).get("https",{}).get("enabled",False)).lower())' "$VALUES_EKS")
+EXTRA=()
+if [ "$https_on" = true ]; then      # 4.8: values-eks.yaml https.enabled → ISSUED 인증서 ARN을 넣는다 (Git에 계정 ARN을 두지 않는다)
+  CERT=$(cert_arn)
+  [ -n "$CERT" ] || { echo "$DOMAIN 의 ISSUED ACM 인증서가 없다 → bash infra/step4/eks/create-cert.sh (4.8 runbook 2 · 3장)" >&2; exit 1; }
+  echo "인증서    $DOMAIN ISSUED (${CERT##*/})"
+  EXTRA+=(--set "gateway.alb.https.certificateArn=$CERT")
+fi
+if [ "$ALB_SOURCE" = all ]; then     # 4.8: 발표 때 누구나 열 수 있게 (env.sh ALB_SOURCE)
+  echo "허용      0.0.0.0/0 (모두. env.sh ALB_SOURCE=all)"
+  ranges='["0.0.0.0/0"]'
+else
+  myip=$(curl -fsS --max-time 5 "$MYIP_URL" | tr -d '[:space:]')
+  [[ $myip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "내 공인 IP를 알 수 없다 ($MYIP_URL)" >&2; exit 1; }
+  mapfile -t nat < <(aws ec2 describe-addresses --filters "Name=tag:aws:cloudformation:stack-name,Values=$VPC_STACK" \
+                       --query 'Addresses[].PublicIp' --output text | tr '\t' '\n' | sed '/^$/d' | sort)
+  [ "${#nat[@]}" = 2 ] || { echo "NAT 탄력적 IP가 2개가 아니다 (${#nat[@]}개, 스택 $VPC_STACK)" >&2; exit 1; }
+  echo "내 IP     $myip/32"
+  echo "NAT       ${nat[0]}/32 · ${nat[1]}/32 (verify Job이 클러스터 안에서 ALB로 나갈 때 쓰는 주소)"
+  ranges="[\"$myip/32\",\"${nat[0]}/32\",\"${nat[1]}/32\"]"
+fi
 
 say "4/5 helm upgrade --install $RELEASE (3 ~ 10분: 노드가 생기고 Pod가 Ready가 될 때까지)"
 helm upgrade --install "$RELEASE" "$CHART_LOCAL/iot-app" -n "$NAMESPACE" --kube-context "$CTX" \
   -f "$VALUES_EKS" --set-json "gateway.alb.sourceRanges=$ranges" \
-  --reset-values --description "iot-manifests@$REV (eks)" --wait --timeout 10m "$@" 2>&1 \
+  --reset-values --description "iot-manifests@$REV (eks)" --wait --timeout 10m "${EXTRA[@]}" "$@" 2>&1 \
   | grep -E '^(Release|NAME|STATUS|REVISION|Error)|does not exist|failed|timed out' || true
 st=$(helm status "$RELEASE" -n "$NAMESPACE" --kube-context "$CTX" -o json 2>/dev/null \
        | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["status"])' || echo 없음)
@@ -82,3 +95,7 @@ echo
 helm history "$RELEASE" -n "$NAMESPACE" --kube-context "$CTX" | tail -n 2
 echo
 echo "ALB는 Gateway를 만든 뒤 Auto Mode가 따로 만든다 (2 ~ 5분) → bash infra/step4/eks/alb-check.sh"
+if [ "$https_on" = true ]; then
+  a=$(k get gateway "$GATEWAY_NAME" -n "$NAMESPACE" -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || true)
+  echo "도메인    가비아 DNS: $DOMAIN CNAME → ${a:-<ALB 주소, 몇 분 뒤>} (4.8 runbook 5장) → bash infra/step4/eks/domain-check.sh"
+fi

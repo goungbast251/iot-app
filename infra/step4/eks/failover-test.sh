@@ -27,20 +27,20 @@ load() {          # 경로 하나를 RUN 파일이 있는 동안 계속 부른�
   local p=$1 s r
   while [ -f "$RUN" ]; do
     s=$(date +%s.%N)
-    r=$(curl -s -o /dev/null -m 5 -w '%{http_code} %{time_total}' "http://$ADDR$p" || true)
+    r=$(curl -s -o /dev/null -m 5 -w '%{http_code} %{time_total}' "$URL$p" || true)
     echo "$s $p ${r:-000 5}"
     sleep "$LOAD_GAP"
   done >> "$LOG"
 }
 
 say "1/4 준비 (지울 노드: $ZONE)"
-ADDR=$(k get gateway "$GATEWAY_NAME" -n "$NS" -o jsonpath='{.status.addresses[0].value}' 2>/dev/null || true)
-[ -n "$ADDR" ] || { echo "ALB 주소가 없다 → 4.3 deploy.sh" >&2; exit 1; }
+URL=$(app_url)      # 4.8 뒤: https://도메인
+[ -n "$URL" ] || { echo "ALB 주소가 없다 → 4.3 deploy.sh" >&2; exit 1; }
 for p in "${LOAD_PATHS[@]}"; do
-  c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "http://$ADDR$p" || true)
+  c=$(curl -s -o /dev/null -m 10 -w '%{http_code}' "$URL$p" || true)
   [ "$c" = 200 ] || { echo "WSL → ALB $p 가 $c 이다 → 4.3 alb-check.sh (내 IP가 바뀌었으면 deploy.sh)" >&2; exit 1; }
 done
-echo "ALB       http://$ADDR (${LOAD_PATHS[*]} 200)"
+echo "ALB       $URL (${LOAD_PATHS[*]} 200)"
 r=$(ready_pods); [ "${r%/*}" = "${r#*/}" ] || { echo "Ready Pod가 $r 이다 → zone-check.sh" >&2; exit 1; }
 NC=$(k get nodeclaims -l "topology.kubernetes.io/zone=$ZONE" --sort-by=.metadata.creationTimestamp \
        --no-headers -o custom-columns=N:.metadata.name | head -n 1)

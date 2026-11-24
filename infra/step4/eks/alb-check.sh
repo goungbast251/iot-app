@@ -65,10 +65,11 @@ say "4/4 WSL → ALB ($(el))"
 for _ in $(seq 1 24); do        # 새 ALB의 DNS 이름이 퍼지기까지 1 ~ 2분
   getent hosts "$ADDR" > /dev/null && break; sleep 5
 done
-code() { curl -s -o /dev/null -m 10 -w '%{http_code} %{content_type}' "http://$ADDR$1"; }
+URL=$(app_url)      # 4.8 뒤: https://도메인 (http는 301로 넘어간다)
+code() { curl -s -o /dev/null -m 10 -w '%{http_code} %{content_type}' "$URL$1"; }
 printf '  %-16s %s\n' "/" "$(code /)"
 printf '  %-16s %s\n' "/api/thresholds" "$(code /api/thresholds)"
-printf '  %-16s %s\n' "/api/sensors" "$(curl -s -m 10 "http://$ADDR/api/sensors" \
+printf '  %-16s %s\n' "/api/sensors" "$(curl -s -m 10 "$URL/api/sensors" \
   | python3 -c 'import json,sys; s=json.load(sys.stdin)["summary"]; print("total", s["total"], "online", s["online"], "offline", s["offline"])' 2>/dev/null || echo 응답 없음)"
 echo
-echo "브라우저: http://$ADDR"
+echo "브라우저: $URL"
