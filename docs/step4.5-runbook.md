@@ -72,7 +72,7 @@ ls infra/step4/eks
 
 | 자원 | 만드는 곳 | 요금 |
 | --- | --- | --- |
-| Secrets Manager 비밀 `iot/verify-device-cert` | `create-secret.sh` | **월 \$0.40** + API 1만 번에 \$0.05 |
+| Secrets Manager 비밀 `iot/verify-device-cert` | `create-secret.sh` | **월 \$0.40**, API 1만 번에 \$0.05 |
 | IAM 역할 `iot-step4-verify-role` · 인라인 정책 `iot-step4-verify` | `create-secret.sh` | 없음 |
 | Pod Identity 연결 `iot/verify` | `create-secret.sh` | 없음 |
 | init container `fetch-cert` · 메모리 볼륨 | chart (verify Job, 실행할 때만) | 노드 요금 안 |
