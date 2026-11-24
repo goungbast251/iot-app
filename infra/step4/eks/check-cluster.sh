@@ -40,10 +40,16 @@ else no_ "GatewayClass $GATEWAY_CLASS" "${g:-없음}"; fi
 say "3/5 namespace $NS 와 chart 밖 설정"
 if k get namespace "$NS" > /dev/null 2>&1; then yes_ "namespace $NS" "있음"
 else no_ "namespace $NS" "없음"; fi
-for o in secret/iot-device-cert configmap/iot-aws; do
-  if k get -n "$NS" "$o" > /dev/null 2>&1; then yes_ "$o" "있음"
-  else no_ "$o" "없음"; fi
-done
+if k get -n "$NS" configmap/iot-aws > /dev/null 2>&1; then yes_ "configmap/iot-aws" "있음"
+else no_ "configmap/iot-aws" "없음"; fi
+# 인증서: 4.5 전 = K8s Secret iot-device-cert · 4.5 뒤 = Secrets Manager (K8s Secret은 없어야 한다)
+has_k8s=0; k get -n "$NS" "secret/$K8S_CERT_SECRET" > /dev/null 2>&1 && has_k8s=1
+if sm_exists; then
+  yes_ "verify 인증서" "Secrets Manager $VERIFY_SECRET_ID (4.5)"
+  if [ "$has_k8s" = 1 ]; then no_ "secret/$K8S_CERT_SECRET" "있다 (4.5 뒤에는 지운다 → 4.5 runbook 4장)"
+  else yes_ "secret/$K8S_CERT_SECRET" "없음 (4.5)"; fi
+elif [ "$has_k8s" = 1 ]; then yes_ "secret/$K8S_CERT_SECRET" "있음 (4.5 전)"
+else no_ "verify 인증서" "K8s Secret도 Secrets Manager 비밀도 없다"; fi
 pv=$(k get pvc -n "$NS" verify-results -o jsonpath='{.spec.storageClassName} {.status.phase}' 2>/dev/null || true)
 case $pv in
   "$SC_NAME Pending"|"$SC_NAME Bound") yes_ "pvc/verify-results" "$pv" ;;
@@ -64,10 +70,17 @@ for app in "${POD_ID_APPS[@]}"; do
   if [ "${arn##*/}" = "$r" ]; then yes_ "연결 $NS/$app" "$r"
   else no_ "연결 $NS/$app" "${arn:-없음}"; fi
 done
-for app in verify web; do
+for app in "$VERIFY_SA" web; do
   aid=$(aws eks list-pod-identity-associations --cluster-name "$CLUSTER" --namespace "$NS" \
           --service-account "$app" --query 'associations[0].associationId' --output text)
-  if [ "$aid" = None ] || [ -z "$aid" ]; then yes_ "연결 $NS/$app" "없음 (AWS를 부르지 않는다)"
+  none=0; { [ "$aid" = None ] || [ -z "$aid" ]; } && none=1
+  if [ "$app" = "$VERIFY_SA" ] && sm_exists; then     # 4.5 뒤 verify는 Secrets Manager를 부른다
+    arn=$( [ "$none" = 0 ] && aws eks describe-pod-identity-association --cluster-name "$CLUSTER" \
+            --association-id "$aid" --query 'association.roleArn' --output text || true)
+    r=$(app_role "$app")
+    if [ "${arn##*/}" = "$r" ]; then yes_ "연결 $NS/$app" "$r (4.5)"
+    else no_ "연결 $NS/$app" "${arn:-없음} → 4.5 create-secret.sh"; fi
+  elif [ "$none" = 1 ]; then yes_ "연결 $NS/$app" "없음 (AWS를 부르지 않는다)"
   else no_ "연결 $NS/$app" "있다 ($aid)"; fi
 done
 

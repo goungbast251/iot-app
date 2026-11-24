@@ -2,6 +2,7 @@
 # step4.2 namespace iot와 chart 밖 설정 (EKS용. step3의 deploy/kubectl/create-secrets.sh 를 EKS에 맞게)
 #   1. namespace iot        : deploy/raw/00-namespace.yaml (step3와 같은 파일)
 #   2. Secret iot-device-cert : verify Job의 IoT 인증서 3개 (4.5에서 Secrets Manager로 옮기기 전까지)
+#      4.5 뒤(비밀 iot/verify-device-cert 가 있으면) 만들지 않는다 → 다시 실행해도 지운 Secret이 살아나지 않는다
 #      ConfigMap iot-aws       : ALERT_TOPIC_ARN · SIM_MQTT_HOST (계정 ID · 엔드포인트라 Git에 넣지 않는다)
 #      값은 레포 밖 ~/.iot-step3/ 에서 읽고 파일로 남기지 않는다 (step3와 같다)
 #      ✗ Secret aws-sensor-worker · aws-dashboard-api (IAM 사용자 키) 는 만들지 않는다 → Pod Identity
@@ -27,13 +28,13 @@ k apply -f "$REPO/deploy/raw/00-namespace.yaml" > /dev/null
 echo "$w      namespace/$NS"
 
 say "2/3 Secret · ConfigMap (값은 $S 에서)"
-ws=$(mark secret iot-device-cert)
+if sm_exists; then SM=1; ws="안 만듦"; else SM=0; ws=$(mark secret iot-device-cert); fi
 wc=$(mark configmap iot-aws)
-python3 - "$S" "$NS" <<'EOF' | k apply --server-side --force-conflicts --field-manager="$FM" -f - > /dev/null
+python3 - "$S" "$NS" "$SM" <<'EOF' | k apply --server-side --force-conflicts --field-manager="$FM" -f - > /dev/null
 import base64, json, sys
 from pathlib import Path
 
-s, ns = Path(sys.argv[1]), sys.argv[2]
+s, ns, sm = Path(sys.argv[1]), sys.argv[2], sys.argv[3] == "1"
 labels = {"app.kubernetes.io/part-of": "iot", "iot.step4/managed-by": "create-app-config.sh"}
 
 def env_file(path):
@@ -46,7 +47,7 @@ def env_file(path):
     return out
 
 certs = s / "certs"
-docs = [
+docs = [] if sm else [   # 4.5 뒤에는 Secrets Manager (create-secret.sh)
     {"apiVersion": "v1", "kind": "Secret", "type": "Opaque",
      "metadata": {"name": "iot-device-cert", "namespace": ns, "labels": labels},
      "data": {n: base64.b64encode((certs / n).read_bytes()).decode()
@@ -58,7 +59,8 @@ docs.append({"apiVersion": "v1", "kind": "ConfigMap",
              "data": {"ALERT_TOPIC_ARN": aws["ALERT_TOPIC_ARN"], "SIM_MQTT_HOST": aws["IOT_ENDPOINT"]}})
 print(json.dumps({"apiVersion": "v1", "kind": "List", "items": docs}))
 EOF
-echo "$ws      secret/iot-device-cert   (인증서 3개)"
+if [ "$SM" = 1 ]; then echo "$ws    secret/iot-device-cert   (4.5: Secrets Manager $VERIFY_SECRET_ID 를 쓴다)"
+else echo "$ws      secret/iot-device-cert   (인증서 3개)"; fi
 echo "$wc      configmap/iot-aws        (ALERT_TOPIC_ARN · SIM_MQTT_HOST)"
 for old in aws-sensor-worker aws-dashboard-api; do
   if k get secret -n "$NS" "$old" > /dev/null 2>&1; then

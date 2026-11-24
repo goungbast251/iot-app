@@ -31,13 +31,32 @@ JOB=$(helm template "$RELEASE" "$CHART_LOCAL/iot-app" -n "$NAMESPACE" -f "$VALUE
         --show-only templates/verify-job.yaml | k create -f - -o name)
 echo "만듦      $JOB"
 k get -n "$NAMESPACE" "$JOB" -o jsonpath='{range .spec.template.spec.containers[0].env[?(@.name=="DASHBOARD_API_URL")]}  {.name}={.value}{"\n"}{end}'
+# 4.5: 인증서를 어디서 받는지 (init container fetch-cert 가 있으면 Secrets Manager)
+init=$(k get -n "$NAMESPACE" "$JOB" -o jsonpath='{.spec.template.spec.initContainers[*].name}')
+if [ "$init" = fetch-cert ]; then
+  echo "  인증서 = Secrets Manager $(k get -n "$NAMESPACE" "$JOB" -o jsonpath='{.spec.template.spec.initContainers[0].env[?(@.name=="SECRET_ID")].value}') (init container fetch-cert → 메모리 볼륨 /certs)"
+else
+  echo "  인증서 = K8s Secret $(k get -n "$NAMESPACE" "$JOB" -o jsonpath='{.spec.template.spec.volumes[?(@.name=="certs")].secret.secretName}')"
+fi
 
 say "3/4 결과 (노드 · EBS 준비 1 ~ 3분 + 검증 10분 안팎)"
+SEL="batch.kubernetes.io/job-name=${JOB#job.batch/}"
 for _ in $(seq 1 60); do        # Pod가 시작해 로그가 나올 때까지 (EBS가 처음 붙는 시간 포함)
-  k logs -n "$NAMESPACE" "$JOB" --tail=1 > /dev/null 2>&1 && break; sleep 5
+  k logs -n "$NAMESPACE" "$JOB" -c verify --tail=1 > /dev/null 2>&1 && break
+  ic=$(k get pods -n "$NAMESPACE" -l "$SEL" \
+         -o jsonpath='{.items[0].status.initContainerStatuses[0].state.terminated.exitCode}' 2>/dev/null || true)
+  if [ -n "$ic" ] && [ "$ic" != 0 ]; then    # 4.5: 인증서를 못 받으면 verify가 시작하지 않는다
+    echo "init container fetch-cert 실패 (종료 코드 $ic) → 10장 (4.5 runbook)"
+    k logs -n "$NAMESPACE" -l "$SEL" -c fetch-cert --tail=20 || true
+    exit 1
+  fi
+  sleep 5
 done
+if [ "$init" = fetch-cert ]; then
+  k logs -n "$NAMESPACE" -l "$SEL" -c fetch-cert --tail=10 2>/dev/null | grep -m1 '받음' | sed 's/^/  /' || true
+fi
 LOG=$(mktemp); trap 'rm -f "$LOG"' EXIT
-k logs -n "$NAMESPACE" -f "$JOB" --tail=-1 > "$LOG" 2>&1 || true
+k logs -n "$NAMESPACE" -f "$JOB" -c verify --tail=-1 > "$LOG" 2>&1 || true
 grep -E '^결과|FAIL' "$LOG" || true
 for _ in $(seq 1 12); do        # Job 상태가 Complete / Failed 로 바뀔 때까지 (최대 1분)
   st=$(k get -n "$NAMESPACE" "$JOB" -o jsonpath='{.status.conditions[?(@.status=="True")].type}' 2>/dev/null || true)

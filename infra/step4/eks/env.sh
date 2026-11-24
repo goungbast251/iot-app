@@ -5,6 +5,7 @@
 #        pod-identity-test.sh · check-cluster.sh
 #   4.3: deploy.sh · alb-check.sh · verify-eks.sh (chart 값 · 함수는 ../deploy/env.sh 도 함께 읽는다)
 #   4.4: create-endpoints.sh · endpoint-check.sh · data-check.sh · replace-test.sh
+#   4.5: create-secret.sh · secret-check.sh
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -71,6 +72,13 @@ EP_ALLOW_POD="ep-allow-test"   # 같은 SA · 같은 역할, 이름만 다르다
 DATA_TABLES=(iot_thresholds iot_sensor_state iot_anomalies iot_alert_history)   # TTL 없는 테이블 (건수가 저절로 줄지 않는다)
 DATA_DIR="$HOME/.iot-step4"    # data-check.sh 기록 (data-<이름>.txt)
 PVC_NAME="verify-results"      # verify 결과 PVC (4.2, chart 밖)
+
+# 4.5 Secrets Manager (verify 인증서)
+VERIFY_SECRET_ID="iot/verify-device-cert"   # JSON 키 ca · cert · key (chart verify.secretsManager.secretId 와 같다)
+VERIFY_SA="verify"                          # chart verify Job의 SA
+VERIFY_POLICY="$EKS_DIR/verify-secret-policy.json"   # 이 비밀 하나만 GetSecretValue
+K8S_CERT_SECRET="iot-device-cert"           # 4.2에서 만든 K8s Secret (4.5에서 지운다)
+sm_exists() { aws secretsmanager describe-secret --secret-id "$VERIFY_SECRET_ID" > /dev/null 2>&1; }
 
 say() { printf '\n== %s\n' "$*"; }
 k() { kubectl --context "$CTX" "$@"; }
