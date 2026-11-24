@@ -6,6 +6,7 @@
 #   4.3: deploy.sh · alb-check.sh · verify-eks.sh (chart 값 · 함수는 ../deploy/env.sh 도 함께 읽는다)
 #   4.4: create-endpoints.sh · endpoint-check.sh · data-check.sh · replace-test.sh
 #   4.5: create-secret.sh · secret-check.sh
+#   4.6: zone-check.sh · failover-test.sh
 
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
@@ -79,6 +80,12 @@ VERIFY_SA="verify"                          # chart verify Job의 SA
 VERIFY_POLICY="$EKS_DIR/verify-secret-policy.json"   # 이 비밀 하나만 GetSecretValue
 K8S_CERT_SECRET="iot-device-cert"           # 4.2에서 만든 K8s Secret (4.5에서 지운다)
 sm_exists() { aws secretsmanager describe-secret --secret-id "$VERIFY_SECRET_ID" > /dev/null 2>&1; }
+
+# 4.6 가용 영역 분산 · 노드가 빠져도 요청 실패 0
+ZONES=(ap-northeast-2a ap-northeast-2b)     # 4.1 VPC 사설 서브넷 2개
+FAILOVER_ZONE="ap-northeast-2a"            # failover-test.sh 기본: 이 영역의 노드 하나를 지운다 (EBS verify-results 는 2b)
+LOAD_PATHS=(/ /api/thresholds)             # WSL → ALB 로 계속 부를 경로 (web · dashboard-api)
+LOAD_GAP=0.2                               # 경로마다 요청 간격(초) → 경로 2개 = 초당 약 10번
 
 say() { printf '\n== %s\n' "$*"; }
 k() { kubectl --context "$CTX" "$@"; }
