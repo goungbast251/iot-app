@@ -437,7 +437,7 @@ verify-xxxxx   Complete
 | 항목 | EC2 (step3) | EKS (4.4) | 노드를 바꾸면 |
 | --- | --- | --- | --- |
 | DynamoDB로 가는 길 | 공용 서브넷 노드 → 인터넷 게이트웨이 | 사설 서브넷 노드 → **게이트웨이 엔드포인트** (NAT 안 거침) | 같다 (경로 테이블은 서브넷 단위) |
-| DynamoDB 접근 범위 | IAM 사용자 키 (정책) | IAM 역할(Pod Identity, 4.2) **+ 엔드포인트 정책 `iot_*`** | 같다 |
+| DynamoDB 접근 범위 | IAM 사용자 키 (정책) | IAM 역할(Pod Identity, 4.2)과 **엔드포인트 정책 `iot_*`** | 같다 |
 | 앱 상태 · 이력 | DynamoDB | DynamoDB (같은 테이블) | **그대로** |
 | verify 결과 파일 | `local-path` → **노드 폴더** | **EBS** (노드 밖 디스크, 가용 영역 하나) | step3: **사라진다** / EKS: **그대로** |
 | 노드 교체 | 사람이 (EC2 3대 고정, `kubeadm join`) | Auto Mode (NodeClaim, 최대 21일마다 스스로) | — |
