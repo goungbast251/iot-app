@@ -15,7 +15,7 @@
 - 상자마다 **"이렇게 보이면 성공"** 출력이 있다. 다르면 8. 문제 해결에서 같은 증상을 찾는다.
 - **클러스터를 켠다** (EC2 시간당 요금). 끝나면 6장에서 `stop-step.sh`로 정지한다.
 
-> **이 문서의 출력은 아직 실제 결과가 아니다.** 스크립트는 정적 검사(shellcheck)와 가짜 helm · ssh로 흐름만 확인했다. 실제 결과는 실행한 뒤 화면 그림과 함께 바꿔 넣는다.<br />
+> **이 문서의 출력은 11/24 실제 실행 결과다** (화면 그림과 같다). 결과는 9장 끝 표에 모았다.<br />
 > 계정 ID(`111122223333`) · Pod 이름 · 커밋 · 시각은 내 화면과 다르다. **굵은 글자**가 같으면 성공이다.<br />
 > 화면 그림을 노션에 올릴 때 **계정 ID는 가린다.** 노드 공인 IP는 보여도 된다.
 
@@ -123,7 +123,7 @@ bash infra/step3/ec2/start-cluster.sh
 bash infra/step4/deploy/check-chart.sh
 ```
 
-**이렇게 보이면 성공** — 1/4 모두 **같음 · 있음**, lint 2개 **`0 chart(s) failed`**, 3/4 **`차이 0줄`**, 4/4 이미지 **EC2 = EKS**, EKS는 **secretRef 0 · gateway 0**:
+**이렇게 보이면 성공** — 1/4 모두 **같음 · 있음**, lint 2개 **`0 chart(s) failed`**, 3/4 **`차이 0줄`**, 4/4 이미지 **EC2 = EKS**, EKS는 **secretRef 0 · gateway 0**. 실제(11/24):
 
 ```txt
 chart iot-manifests@585ed0d (../iot-manifests/charts/iot-app)
@@ -186,7 +186,7 @@ ssh cp "kubectl get pods -n iot -l '$APPS' -o name | sort" > /tmp/pods-after.txt
 diff /tmp/pods-before.txt /tmp/pods-after.txt && echo "Pod 그대로 $(wc -l < /tmp/pods-after.txt)개"
 ```
 
-**이렇게 보이면 성공** — **`STATUS: deployed`**, REVISION **7** · CHART **`iot-app-0.2.0`** · APP VERSION **`eeb9afa`** · DESCRIPTION **`iot-manifests@585ed0d`**, **`--set 으로 넣은 값: null`**, probe-loop **실패 0**, **`Pod 그대로 6개`**:
+**이렇게 보이면 성공** — **`STATUS: deployed`**, REVISION **7** · CHART **`iot-app-0.2.0`** · APP VERSION **`eeb9afa`** · DESCRIPTION **`iot-manifests@585ed0d`**, **`--set 으로 넣은 값: null`**, probe-loop **실패 0**, **`Pod 그대로 6개`**. 실제(11/24):
 
 ```txt
 chart iot-manifests@585ed0d · 레지스트리 111122223333.dkr.ecr.ap-northeast-2.amazonaws.com · 앱 태그 eeb9afa · verify 태그 eeb9afa
@@ -210,16 +210,16 @@ NAME            READY   IMAGE
 dashboard-api   2       111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-dashboard-api:eeb9afa
 sensor-worker   2       111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-sensor-worker:eeb9afa
 web             2       111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-web:eeb9afa
-6          ...   superseded   iot-app-0.1.0   step2.4   Upgrade complete
-7          ...   deployed     iot-app-0.2.0   eeb9afa   iot-manifests@585ed0d
+6          Mon Nov 23 05:10:43 2026   superseded   iot-app-0.1.0   step2.4   Upgrade complete
+7          Tue Nov 24 00:49:09 2026   deployed     iot-app-0.2.0   eeb9afa   iot-manifests@585ed0d
 --set 으로 넣은 값: null
 probe-loop 끝날 때까지 기다림...
 == probe-loop 결과 (manifests-move) ==
 주소      http://<worker1 공인 IP>:30080
-시간      ..:..:.. ~ ..:..:..
-/api/sensors  요청 2xx · 실패 0
-/             요청 2xx · 실패 0
-합계          요청 4xx · 실패 0
+시간      09:48:55 ~ 09:50:25
+/api/sensors  요청 209 · 실패 0
+/             요청 209 · 실패 0
+합계          요청 418 · 실패 0
 Pod 그대로 6개
 ```
 
@@ -241,18 +241,23 @@ Pod 그대로 6개
 bash infra/step4/deploy/verify-job.sh
 ```
 
-**이렇게 보이면 성공** — **`16개 중 16개 통과`**, Job **`Complete`**, verify 이미지 **ECR `iot-simulator:eeb9afa`**:
+**이렇게 보이면 성공** — **`16개 중 16개 통과`**, Job **`Complete`**, verify 이미지 **ECR `iot-simulator:eeb9afa`**. 실제(11/24):
 
 ```txt
 simulator 꺼짐
-job.batch/verify-xxxxx
-결과 파일: /results/verify-2026....Z.log (노드 worker2, uid 10001)
+job.batch/verify-mjvxx
+결과 파일: /results/verify-20261124T005107Z.log (노드 worker2, uid 10001)
 결과: 16개 중 16개 통과
--rw-r--r--. 1 10001 10001 2767 ... verify-....log
+-rw-r--r--. 1 10001 10001 2767 Nov 19 15:48 verify-20261119T154446Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 19 15:54 verify-20261119T155054Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 22 11:54 verify-20261122T115137Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 22 14:09 verify-20261122T140628Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 23 05:19 verify-20261123T051559Z.log
+-rw-r--r--. 1 10001 10001 2767 Nov 24 00:54 verify-20261124T005107Z.log
 NAME           STATUS
-verify-xxxxx   Complete
+verify-mjvxx   Complete
 POD                  NODE      IMAGE
-verify-xxxxx-yyyyy   worker1   111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa
+verify-mjvxx-2qprv   worker2   111122223333.dkr.ecr.ap-northeast-2.amazonaws.com/iot-simulator:eeb9afa
 ```
 
 > verify Job은 3장에서 cp에 복사한 chart(= iot-manifests)로 렌더링한다. `--set` 없이도 ECR 주소가 들어갔으면 `values.yaml` 값이 쓰인 것이다.
@@ -342,15 +347,15 @@ bash infra/step3/stop-step.sh
 | 앱 Pod | ECR `eeb9afa` 6개 | **그대로** |
 | 클러스터 | 정지 | 정지 (6장) |
 
-### 실제 실행 결과 (실행 후 채움)
+### 실제 실행 결과 (11/24)
 
 | 항목 | 결과 |
 | --- | --- |
-| 실행 날짜 | |
-| 2장 값 · lint · 차이 | |
-| 2장 EC2 ↔ EKS (image · secretRef · gateway) | |
-| 3장 REVISION · DESCRIPTION · `--set` 값 | |
-| 3장 probe-loop · Pod 그대로 | |
-| 4장 verify | |
+| 실행 날짜 | 2026-11-24 (KST 09시대) |
+| 2장 값 · lint · 차이 | registry · tag **같음**, ECR 태그 4개 **있음**, lint EC2 · EKS `0 failed`, **차이 0줄** (빈 줄 2줄 제외 — 처음에는 `차이 2줄`로 나와 스크립트 수정, 커밋 `7a476db`) |
+| 2장 EC2 ↔ EKS (image · secretRef · gateway) | image 3 = 3 (**같은 이미지**), secretRef 4 → **0**, gateway 3 → **0**, Deployment 3 = 3 |
+| 3장 REVISION · DESCRIPTION · `--set` 값 | 6 → **7** (`iot-app-0.2.0` · `eeb9afa`), `iot-manifests@585ed0d`, **`null`** |
+| 3장 probe-loop · Pod 그대로 | 418건 (09:48:55 ~ 09:50:25) · **실패 0**, **Pod 그대로 6개** |
+| 4장 verify | **16/16**, `Complete`, `iot-simulator:eeb9afa` (ECR) · worker2 |
 
 **4.0 EKS 준비과정 끝.** 다음은 EKS 만들기: 같은 ECR 이미지 · 같은 chart(`-f values-eks.yaml`)로 운영 환경을 띄운다.
