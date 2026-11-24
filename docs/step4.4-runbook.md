@@ -48,7 +48,7 @@ ls infra/step4/eks
 
 | 항목 | 확인 (WSL) | 이렇게 나오면 됨 |
 | --- | --- | --- |
-| 최신 코드 | `ls infra/step4/eks` | 4.3 파일 + **`create-endpoints.sh  data-check.sh  dynamodb-endpoint-policy.json  endpoint-check.sh  replace-test.sh`** |
+| 최신 코드 | `ls infra/step4/eks` | 4.3 파일과 **`create-endpoints.sh  data-check.sh  dynamodb-endpoint-policy.json  endpoint-check.sh  replace-test.sh`** |
 | 4.3 배포 | `helm --kube-context iot-eks status iot -n iot \| grep STATUS` | **`STATUS: deployed`** |
 | Pod | `kubectl --context iot-eks get deploy -n iot` | 3개 모두 **`2/2`** |
 | PVC | `kubectl --context iot-eks get pvc -n iot verify-results` | **`Bound`** (4.3 verify에서 EBS가 생겼다) |
@@ -426,7 +426,7 @@ verify-xxxxx   Complete
 | `16개 중 16개 통과` | 새 Pod · 새 노드 · **엔드포인트를 지나는 DynamoDB**로 전체 경로가 그대로 동작한다 |
 | `iot_sensor_state` · `iot_anomalies` · `iot_alert_history` **다름** | **정상.** verify가 센서 값을 보내 상태가 바뀌고 이상징후 · 알림이 늘었다 (건수가 **늘기만** 하면 된다) |
 | `iot_thresholds` 같음 | 임계치는 verify가 읽기만 한다 |
-| 옛 결과 파일 `같음` + `새로` 1개 | 새 verify Pod(새 노드)가 **같은 EBS**에 이어 썼다. 앞의 파일은 그대로 |
+| 옛 결과 파일 `같음`, `새로` 1개 | 새 verify Pod(새 노드)가 **같은 EBS**에 이어 썼다. 앞의 파일은 그대로 |
 
 > 여기서 나오는 `다른 곳 3개 → 10장` 은 위 표대로 **정상**이다. 비교 스크립트는 "바뀐 곳이 있다"만 알려 준다 (verify가 썼는지는 판단하지 않는다).
 
@@ -510,7 +510,7 @@ NAT 게이트웨이         2개
 | 엔드포인트를 지나는지 | 같은 역할의 Pod 중 `ep-deny-test`만 **`explicit deny in a VPC endpoint policy`** | 3장 |
 | Pod 교체 | Pod **6개 모두 새것**, 데이터 **그대로** (7개 같음) | 5장 |
 | 노드 교체 | 노드 **모두 새것**, EBS **같은 볼륨 ID**, 결과 파일 **그대로** | 6장 |
-| verify | **16개 중 16개 통과**, 옛 결과 파일 + **새 파일 1개** | 7장 |
+| verify | **16개 중 16개 통과**, 옛 결과 파일과 **새 파일 1개** | 7장 |
 
 ### 상태 (시작 → 끝)
 
